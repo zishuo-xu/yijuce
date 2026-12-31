@@ -12,9 +12,11 @@ Version 0.10.1 can carry the verified location of an empty editor between adjace
 
 For a no-install tour, open [examples/demo.html](examples/demo.html) after extraction. This self-contained file uses synthetic examples and precomputed results from the local verifiers. No device, model or remote assets are involved.
 
-Use Python 3.10 or later. With uv installed, run the following from the repository root. The initial dependency sync needs internet access. No external model or USB device is needed for the replay itself.
+Use Python 3.10 or later. With uv installed, clone the repository and start the demo. The initial dependency sync needs internet access. No external model or USB device is needed for the replay itself.
 
 ```sh
+git clone https://github.com/zishuo-xu/yijuce.git
+cd yijuce
 uv run --frozen bench.py demo
 uv run --frozen python -m unittest discover -s tests -v
 ```
@@ -35,7 +37,7 @@ Without --execute the CLI only asks for a plan. Real runs may change the device 
 
 Tested on one Apple Silicon Mac and one HarmonyOS 7.0 device. UI selectors, visible reply cards and gallery integration are app-version dependent. The CLI returns 0 for pass, 1 for assertion failure, 2 for review and 3 for errors or a stopped run. See [the Chinese guide](README.md) for scope, examples and security details.
 
-This is a local pre-release candidate. Apache-2.0 is proposed pending authorization by the rights holder. No public release has been made.
+This public repository contains a release candidate. The project license is pending. The [proposed Apache-2.0 text](LICENSE.proposed) awaits approval by the rights holder.
 
 ## Batch, evidence and adaptive polling
 

@@ -8,6 +8,18 @@ A local-first workbench for testing assistant apps on HarmonyOS. It plans from n
 
 这句话可以直接用。规划器会自己出一道测试题，执行器定位小艺、输入并等待本轮回复，验收器再对照问题判断。也可以指定要翻译的原文、目标语言和输出格式。软件不会给每个业务场景单独录制坐标。
 
+## 快速体验
+
+已安装 [uv](https://docs.astral.sh/uv/) 时，运行下面三行即可验证离线示例。第一次同步依赖需要联网，回放不需要手机或模型密钥。
+
+```sh
+git clone https://github.com/zishuo-xu/yijuce.git
+cd yijuce
+uv run --frozen bench.py demo
+```
+
+也可以下载仓库后直接用浏览器打开 [examples/demo.html](examples/demo.html)，查看模拟对话、图片对比和验收依据。
+
 ## 用一个文字模型完成测试
 
 在「模型与 API」里选好文字模型，在「动态决策与首判」里选「仅使用文字模型」。例如全程使用 OpenCode Go 的 DeepSeek V4.1 Flash。描述要验证的行为、约束和期望，工具读取实时界面、选择允许的动作，并保留判断依据。识屏只在明确要求时启用，图像内容的语义核验仍需要单独配置视觉能力。
@@ -166,7 +178,7 @@ python bench.py recheck --labeled --semantic --visual --workers 3 --output model
 
 [API 与验收细则](API接入与使用.md) · [参与开发](CONTRIBUTING.md) · [隐私和安全](SECURITY.md) · [第三方依赖](tools/来源与许可.md)
 
-本目录是拟开源的本地候选版本，项目名为暂定名。建议采用 Apache-2.0，候选文本位于 LICENSE.proposed。正式许可和发布范围需由权利人确认，当前尚未公开发布。
+本仓库公开提供候选版本的源代码。项目许可证尚未确定，[Apache-2.0 草案](LICENSE.proposed) 仅供审阅，需经权利人确认后生效。
 
 ## 可选的本机视觉验收
 
