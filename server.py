@@ -14,11 +14,13 @@ from pathlib import Path
 
 import cases
 import comparison
+import intent
 import learning
 import modelmeter
 import recheck
 import recording
 import reporting
+import supervision
 from device import target
 from engine import REPORTS, ROOT, SAMPLES, Runner, valid
 
@@ -90,14 +92,22 @@ class Handler(BaseHTTPRequestHandler):
             return self.send({"error": "主机无效。"}, 403)
         path = urllib.parse.urlsplit(self.path).path
         post = self.command == "POST"
-        if not post and path in ("/", "/app.js", "/batch.js", "/recording.js", "/style.css"):
+        if not post and path in (
+            "/",
+            "/app.js",
+            "/batch.js",
+            "/recording.js",
+            "/workbench.js",
+            "/style.css",
+            "/workspace.css",
+        ):
             return self.file(ROOT / ("index.html" if path == "/" else path[1:]))
         if not post and path == "/demo.html":
             return self.file(ROOT / "examples" / "demo.html")
         if not post and path == "/favicon.ico":
             return self.send(b"", 204, "image/x-icon")
         if not post and path == "/health":
-            return self.send({"service": "xiaoyi-bench", "version": "0.10.1"})
+            return self.send({"service": "xiaoyi-bench", "version": "0.11.0"})
         auth = hmac.compare_digest(
             self.headers.get("Authorization", "").encode(), ("Bearer " + TOKEN).encode()
         )
@@ -159,20 +169,37 @@ class Handler(BaseHTTPRequestHandler):
             batch = re.fullmatch("/v1/batches/(" + ID + ")", path)
             if batch:
                 return self.send(runner.batches.get(batch[1]))
-            if path == "/v1/runs":
+            summary = re.fullmatch("/v1/runs/(" + ID + ")/summary", path)
+            if summary:
+                return self.send(intent.summarize(run_data(summary[1])))
+            receipt = re.fullmatch(r"/v1/receipts/([a-zA-Z0-9_-]{8,96})", path)
+            if receipt:
+                j = runner.lookup_request(receipt[1])
+                if j is None:
+                    return self.send({"found": False})
+                return self.send({"found": True, "run_id": j["id"], "plan_id": j.get("plan_id")})
+            if path in ("/v1/runs", "/v1/runs/recent"):
                 recent = [
                     p.name
                     for p in sorted(REPORTS.iterdir(), reverse=True)
                     if re.fullmatch(ID, p.name) and (p / "run.json").is_file()
                 ][:100]
-                return self.send([run_data(name) for name in recent])
+                rows = [run_data(name) for name in recent]
+                if path.endswith("/recent"):
+                    return self.send([intent.list_item(j) for j in rows])
+                return self.send(rows)
             m = re.fullmatch(
                 "/v1/runs/(" + ID + ")(?:/(input[.]png|generated[.]png|result[.]png|report[.]html))?", path
             )
             if m:
                 if m[2] in ("input.png", "generated.png", "result.png", "report.html"):
                     return self.file(REPORTS / m[1] / m[2])
-                return self.send(run_data(m[1]))
+                run = run_data(m[1])
+                # Explain older reports in the UI without mutating the stored observation or raw API.
+                if browser and not auth and "outcome" not in run:
+                    if advice := supervision.outcome(run):
+                        run["outcome"] = advice
+                return self.send(run)
             if path.startswith("/v1/samples/"):
                 return self.file(SAMPLES / valid(path[12:]))
         else:
@@ -238,13 +265,18 @@ class Handler(BaseHTTPRequestHandler):
                 if not (REPORTS / uid / "run.json").is_file() or (REPORTS / uid).is_symlink():
                     raise ValueError("缺少运行记录。")
                 with runner.lock:
-                    vision = runner.vision if body.get("visual") else None
+                    vision = runner.image_api() if body.get("visual") else None
                     planner = runner.planner
+                    shared_model = runner.shared_model and not runner.vision
                 if body.get("visual") and not vision:
-                    raise ValueError("请先配置视觉模型。")
+                    raise ValueError("请先配置支持图片输入的模型。")
                 return self.send(
                     recheck.evaluate(
-                        REPORTS / uid, semantic=body.get("semantic", False), planner=planner, vision=vision
+                        REPORTS / uid,
+                        semantic=body.get("semantic", False),
+                        planner=planner,
+                        vision=vision,
+                        shared_model=shared_model,
                     )
                 )
             if path == "/v1/cases":
@@ -296,10 +328,16 @@ class Handler(BaseHTTPRequestHandler):
                 )
             if path in ("/v1/plan", "/v1/plan/usage"):
                 m = modelmeter.Meter()
-                plan = m.call(
-                    "plan", runner.preview, body.get("task"), body.get("inputs"), body.get("demonstration")
+                preview = m.call(
+                    "plan",
+                    runner.describe_plan,
+                    body.get("task"),
+                    body.get("inputs"),
+                    body.get("demonstration"),
                 )
-                return self.send(plan if path == "/v1/plan" else {"plan": plan, "model_usage": m.summary()})
+                return self.send(
+                    preview["plan"] if path == "/v1/plan" else {**preview, "model_usage": m.summary()}
+                )
             if path == "/v1/runs":
                 return self.send({"id": runner.start(body)}, 202)
             m = re.fullmatch("/v1/runs/(" + ID + ")/stop", path)

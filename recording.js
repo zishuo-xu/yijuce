@@ -83,13 +83,20 @@ function renderEvidence(j) {
   if (j.resumption) observed.append(el("p", "resumeWarning", j.note));
   if (j.demonstration) source.append(demoDetails(j.demonstration));
 }
+function clearModelKeys() {
+  for (const k of ["pkey", "clipKey"]) $(k).value = "";
+}
+function closeModels() {
+  clearModelKeys();
+  $("dialog").close();
+}
 function openModels(video = false) {
-  $("textMode").value = $("visionMode").value = $("decisionMode").value = "keep";
+  $("modelSelect").value = state.text_configured === false ? "custom" : "keep";
+  $("decisionMode").value = "keep";
   $("decisionMode").onchange();
-  $("clipConfig").open = video;
-  hide("textFields");
-  hide("visionFields");
-  hide("modelResult");
+  $("advancedModels").open = $("clipConfig").open = !!video;
+  $("routeConfig").open = false;
+  $("modelSelect").onchange();
   txt("configMsg", "");
   if (!$("dialog").open) $("dialog").showModal();
   if (video) $("clipUrl").focus();
@@ -104,11 +111,11 @@ function configureModels() {
     if (!url || !model) throw Error("请输入接口地址和模型 ID。");
     return { url, model, key };
   }
-  function planner() {
-    const mode = val("textMode");
+  function modelConfig() {
+    const mode = val("modelSelect");
     if (mode === "keep") return {};
     return {
-      planner:
+      model:
         mode === "custom"
           ? config("p")
           : mode === "mlx"
@@ -132,63 +139,74 @@ function configureModels() {
     const choice = val("decisionMode");
     const [provider, scope] = choice.split(":");
     const where = provider === "typesafe" ? "TypeSafe 直连，使用独立密钥" : "OpenCode Go，使用订阅凭据";
-    const detail = scope === "route"
-      ? "Jev 仅接收导航目标、候选名称和页面状态。答复由文字模型和本机规则核验。"
-      : "Jev 参与选路和短答验收，可接收本次任务和答复。低置信度交给文字模型。";
-    txt("decisionNote", choice === "keep"
-      ? "切换文字模型时会关闭旧的混合配置。可同时重新选择 Jev 通道。"
-      : choice === "planner" ? "动态选路和语义验收都使用文字模型。"
-      : where + "。保存会发送一个公开样例。" + detail + "不向 Jev 传截图。");
+    const detail =
+      scope === "route"
+        ? "Jev 仅接收导航目标、候选名称和页面状态。答复由当前模型和本机规则核验。"
+        : "Jev 参与选路和短答验收，可接收本次任务和答复。低置信度交给当前模型。";
+    txt(
+      "decisionNote",
+      choice === "keep"
+        ? "切换模型时会关闭旧的混合配置。可同时重新选择 Jev 通道。"
+        : choice === "planner"
+          ? "动态选路和语义验收都使用当前模型。"
+          : where + "。保存会发送一个公开样例。" + detail + "不向 Jev 传截图。",
+    );
   };
-  $("textMode").onchange = () => {
-    hide("textFields", val("textMode") !== "custom");
+  $("modelSelect").onchange = () => {
+    txt("configMsg", "");
+    hide("modelFields", val("modelSelect") !== "custom");
     hide("modelResult");
   };
-  $("visionMode").onchange = () => hide("visionFields", val("visionMode") !== "custom");
-  $("dialog").addEventListener("close", () => {
-    for (const k of ["pkey", "vkey", "clipKey"]) $(k).value = "";
+  $("dialog").addEventListener("cancel", (e) => {
+    if ($("testModel").disabled) e.preventDefault();
+    else clearModelKeys();
   });
-  $("textFields").oninput = () => hide("modelResult");
+  $("modelFields").oninput = () => {
+    hide("modelResult");
+    txt("configMsg", "");
+  };
   guarded("testModel", async () => {
-    const cfg = planner();
+    const cfg = modelConfig();
+    const box = $("modelResult");
+    box.className = "";
     hide("modelResult", false);
-    txt("modelResult", "正在核对规划、正确结果和错误结果…");
-    $("save").disabled = $("textMode").disabled = true;
+    txt("modelResult", "正在连接模型，检查任务规划和图片理解…");
+    const inputs = [...$("dialog").querySelectorAll("input,button,select")].filter((i) => !i.disabled);
+    for (const input of inputs) input.disabled = true;
     try {
-      const x = await api("check-model", cfg),
-        box = $("modelResult");
-      box.replaceChildren(
-        el("b", "", x.model + " · " + (x.ok ? "验证通过" : "请检查配置") + " · " + x.seconds + " s"),
-      );
-      for (const row of x.items)
-        box.append(
-          el(
-            "div",
-            row.ok ? "" : "warning",
-            (row.ok ? "通过" : "未通过") + "　" + row.name + (row.reason ? " · " + row.reason : ""),
-          ),
+      const x = await api("check-model", { scope: "connection", ...cfg });
+      const title = x.ok ? "连接成功" : x.connected ? "连接成功，部分能力未通过" : "连接失败";
+      box.className = x.ok ? "allPassed" : x.connected ? "somePassed" : "noConnection";
+      box.replaceChildren(el("b", "probeTitle", title + " · " + x.seconds + " 秒"));
+      for (const item of x.items) {
+        const row = el("div", "probeLine");
+        row.append(
+          el("strong", item.ok ? "probeOK" : "probeIssue", (item.ok ? "✓ " : "× ") + item.name),
+          el("span", "", item.reason),
         );
+        box.append(row);
+      }
     } catch (e) {
       hide("modelResult");
       throw e;
     } finally {
-      $("textMode").disabled = $("save").disabled = false;
+      for (const input of inputs) input.disabled = false;
     }
   });
   guarded("save", async () => {
-    const data = planner(),
-      mode = val("visionMode");
+    const data = modelConfig();
     const d = val("decisionMode");
     if (d === "planner") data.decision = { mode: d };
     else if (d !== "keep") {
       const [provider, scope] = d.split(":");
       data.decision = { mode: "hybrid", provider, ...(scope ? { scope } : {}) };
     }
-    if (mode !== "keep") data.vision = mode === "off" ? null : config("v");
     if (Object.keys(data).length) await api("config", data);
-    $("dialog").close();
+    closeModels();
     await settings();
-    hide("plan");
+    if (Object.keys(data).length && previewTicket) {
+      invalidatePreview();
+    } else if (!previewTicket) hide("plan");
     toast(Object.keys(data).length ? "模型已更新。可先预览计划。" : "保持当前配置。");
   });
   async function clipChange(video) {
@@ -196,7 +214,7 @@ function configureModels() {
     $("clipKey").value = "";
     await settings();
     toast(video ? "已设置视频接口，发送视频前还会请你确认。" : "已关闭视频接口。");
-    $("dialog").close();
+    closeModels();
   }
   guarded("clipSave", () => clipChange(config("clip")));
   guarded("clipOff", () => clipChange(null));
@@ -437,19 +455,20 @@ async function openWorkbenchLink() {
     await viewBatch(bid);
     const base = qs.get("base");
     if (
-      showingBatch?.id === bid && !$("queueCompare").hidden &&
-      /^\d{8}-\d{6}-[0-9a-f]{8}$/.test(base) && base !== bid
+      showingBatch?.id === bid &&
+      !$("queueCompare").hidden &&
+      /^\d{8}-\d{6}-[0-9a-f]{8}$/.test(base) &&
+      base !== bid
     ) {
       try {
         await showComparison(base);
         if (showingBatch?.id === bid && $("batchModal").open && !$("comparePane").hidden)
-          $("comparePane").scrollIntoView({block: "nearest"});
+          $("comparePane").scrollIntoView({ block: "nearest" });
       } catch (e) {
         if (showingBatch?.id === bid) queueMessage(e.message);
       }
     }
-  }
-  else if (/^[a-f0-9]{18}$/.test(id)) await loadCase(await api("cases/" + id));
+  } else if (/^[a-f0-9]{18}$/.test(id)) await loadCase(await api("cases/" + id));
   else if (/^\d{8}-\d{6}-[0-9a-f]{8}$/.test(rid)) await show(await api("runs/" + rid));
 }
 document.addEventListener("DOMContentLoaded", () => {

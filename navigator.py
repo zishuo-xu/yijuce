@@ -888,6 +888,44 @@ class Navigator:
             hits=view.evidence(self.targets),
         )
 
+    def settle_start(self, page, view):
+        """Wait through an in-app transition before planning. Never tap an intermediate frame."""
+        if not view.overlapping:
+            return page, view
+        self.ranking = self.witness = None
+        self.d.log("起始页面仍在切换，等待两次一致观测。")
+        previous = None
+        stop = time.monotonic() + 1.4
+        for _ in range(4):
+            self.d.check()
+            if time.monotonic() >= stop:
+                break
+            time.sleep(0.055)
+            page, view = self.read()
+            self.r["settle_reads"] = self.r.get("settle_reads", 0) + 1
+            if view.overlapping:
+                previous = None
+                continue
+            if time.monotonic() <= stop and previous == view.key:
+                return page, view
+            previous = view.key
+        raise Unsafe("起始页面持续变化，未进行操作。")
+
+    def live_matches(self, old, current):
+        # If content finished loading during a model call, a stale choice can
+        # be discarded in favour of a new, independent observation. This
+        # exception cannot authorize a tap, enter a page or rewrite a trace.
+        return (
+            not self.inside
+            and not self.stack
+            and not self.r["trace"]
+            and old.base
+            and current.base
+            and not current.overlapping
+            and not self.r.get("resampled_before_action")
+            and current.matches(self.targets)
+        )
+
     def seek(self, page, step):
         self.screen_after = None
         self.t0 = time.monotonic()
@@ -918,9 +956,8 @@ class Navigator:
                 self.witness = (page, view, page.at)
             else:
                 page, view = self.read(page)
+            page, view = self.settle_start(page, view)
             r["origin"] = view.key
-            if view.overlapping:
-                raise Unsafe("起始页面仍在切换，未进行操作。")
             try:
                 if self.screen and not self.reader:
                     raise Halt("本机识屏未就绪，未开始探索。")
@@ -996,6 +1033,13 @@ class Navigator:
                         fresh, current = self.fuse(fresh, current)
                     else:
                         fresh, current = self.immediate(page, view, candidate=choice)
+                    if not visual_choice and self.live_matches(view, current):
+                        r["resampled_before_action"] = True
+                        r["origin"] = current.key
+                        self.d.log("目标已出现在当前页，丢弃旧选路，重新核对。")
+                        page, view = fresh, current
+                        self.paired = self.ranking = self.witness = None
+                        continue
                     candidates = [c for c in current.choices if c.identity == choice.identity]
                     if visual_choice and (
                         len(candidates) != 1

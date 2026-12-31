@@ -14,6 +14,8 @@ import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 
 import batches
+import cloud
+import intent
 import reporting
 from cases import as_run, normalize
 
@@ -36,8 +38,14 @@ def call(path, body=None):
     req = urllib.request.Request(
         base + path, data=body if binary or body is None else json.dumps(body).encode(), headers=headers
     )
-    with urllib.request.urlopen(
-        req, timeout=1200 if path == "batches/preview" else 260 if path.endswith("/recheck") else 65
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), cloud.NoRedirect())
+    with opener.open(
+        req,
+        timeout=1200
+        if path == "batches/preview"
+        else 260
+        if path.endswith("/recheck") or path == "check-model"
+        else 65,
     ) as r:
         if path.endswith(".html"):
             return r.read()
@@ -233,6 +241,10 @@ def main(argv=None):
     parser.add_argument("--image", type=pathlib.Path, help="用本地图片作为样图，若未入库将尝试自动导入")
     parser.add_argument("--visual", action="store_true")
     parser.add_argument("--request-id", default=uuid.uuid4().hex)
+    parser.add_argument(
+        "--brief", action="store_true", help="单条预览显示计划编号与操作影响，执行返回证据摘要"
+    )
+    parser.add_argument("--plan-id", help="仅执行同一工作台已预览的单条计划，过期则停止")
     parser.add_argument("--junit", type=pathlib.Path, help="输出 JUnit XML 报告")
     parser.add_argument("--suite", type=pathlib.Path, help="一组目标，支持 JSON 或每行一条的 TXT")
     parser.add_argument("--csv", type=pathlib.Path, help="导出批量测试明细")
@@ -251,6 +263,10 @@ def main(argv=None):
         other and other.resolve() == args.html.resolve() for other in (args.csv, args.junit)
     ):
         parser.error("请为每种格式选择独立的输出文件。")
+    if (args.brief or args.plan_id is not None) and (args.suite or args.cases and len(args.cases) > 1):
+        parser.error("--brief 和 --plan-id 仅适用于单条测试。")
+    if args.plan_id is not None and (not args.execute or not re.fullmatch("p1_[a-f0-9]{64}", args.plan_id)):
+        parser.error("--plan-id 需要有效的预览编号和 --execute。")
     if args.suite and args.image:
         parser.error("批量任务请在各用例中选择样图。")
     if args.csv and (not args.execute or not (args.suite or args.cases and len(args.cases) > 1)):
@@ -296,17 +312,21 @@ def main(argv=None):
                     (
                         case["name"],
                         call(
-                            "plan", {k: case[k] for k in ("task", "inputs", "demonstration") if k in case}
+                            "plan/usage" if args.brief else "plan",
+                            {k: case[k] for k in ("task", "inputs", "demonstration") if k in case},
                         ),
                     )
                 )
                 continue
             key = args.request_id if len(testcases) == 1 else f"{args.request_id}-{i + 1}"
+            if args.plan_id is not None:
+                session["plan_id"] = args.plan_id
             j = execute(case, key, args.image, **session)
             results.append((case["name"], j))
             if j["status"] in ("stopped", "error"):
                 break
-        show(results[0][1] if len(testcases) == 1 else [j for n, j in results])
+        display = [intent.summarize(j) if args.brief and args.execute else j for _, j in results]
+        show(display[0] if len(testcases) == 1 else display)
         if args.html:
             export_html("runs", results[0][1]["id"], args.html)
         if args.junit:

@@ -1,0 +1,191 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="637" viewBox="0 0 840 637" role="img" aria-labelledby="ttl desc">
+<title id="ttl">一句测 · 目标架构</title>
+<desc id="desc">用户给出目标与验收标准，Agent 规划，执行器检查授权与额度。通用操作通过小艺和设备适配层取得本轮证据。验收器按原始判据核对并出报告。虚线表示计划扩展的重规划能力。</desc>
+<style>text{font-family:"PingFang SC","Heiti SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;fill:#17293f;font-size:14px} .name{font-size:16px;font-weight:600}.bus{font-size:13px}.sub{fill:#486078;font-size:13px}.top{font-size:22px;font-weight:600}</style>
+<rect width="840" height="637" rx="16" fill="#ffffff"/>
+<text class="top" x="37" y="43">一句测 · 目标架构</text>
+<path d="M332 37h24" stroke="#285dbe" stroke-width="2"/>
+<text class="bus" x="363" y="42">任务与调用</text>
+<path d="M462 37h24" stroke="#087769" stroke-width="2"/>
+<text class="bus" x="493" y="42">观测与验收</text>
+<path d="M590 37h24" stroke="#087769" stroke-width="2" stroke-dasharray="4 4"/>
+<text class="bus" x="623" y="42">后续扩展 · 动态改计划</text>
+<path d="M37 66H803" stroke="#d5deea"/>
+<g transform="translate(24 85)">
+<defs>
+<marker id="yjheada" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="12" refX="9" refY="6" orient="auto">
+<path d="M2 2 9 6 2 10" stroke="#285dbe" fill="none" stroke-width="1.5"/>
+</marker>
+<marker id="yjheadb" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="12" refX="9" refY="6" orient="auto">
+<path d="M2 2 9 6 2 10" stroke="#087769" fill="none" stroke-width="1.5"/>
+</marker>
+</defs>
+<path d="M209.888 49H316" stroke="#285dbe" stroke-width="1.4" fill="none" marker-end="url(#yjheada)"/>
+<text text-anchor="middle" x="262.944" y="38" class="bus">目标</text>
+<path d="M476 49H582.112" stroke="#285dbe" stroke-width="1.4" fill="none" marker-end="url(#yjheada)"/>
+<text text-anchor="middle" x="529.056" y="38" class="bus">计划</text>
+<path d="M582.112 241H476" stroke="#087769" stroke-width="1.4" fill="none" marker-end="url(#yjheadb)"/>
+<text text-anchor="middle" x="529.056" y="230" class="bus">观测</text>
+<path d="M316 241H209.888" stroke="#087769" stroke-width="1.4" fill="none" marker-end="url(#yjheadb)"/>
+<text text-anchor="middle" x="262.944" y="230" class="bus">证据</text>
+<path d="M129.888 141V189" stroke="#087769" stroke-width="1.4" fill="none" marker-end="url(#yjheadb)"/>
+<text text-anchor="start" x="139.888" y="169" class="bus">原始判据</text>
+<path d="M662.112 141V189" stroke="#285dbe" stroke-width="1.4" fill="none" marker-end="url(#yjheada)"/>
+<text text-anchor="start" x="672.112" y="169" class="bus">授权调用</text>
+<path d="M396 189V141" stroke="#087769" stroke-width="1.4" fill="none" marker-end="url(#yjheadb)" stroke-dasharray="4 4"/>
+<text text-anchor="start" x="406" y="169" class="bus">按需重规划</text>
+<path d="M129.888 330V373" stroke="#087769" stroke-width="1.4" fill="none" marker-end="url(#yjheadb)"/>
+<text text-anchor="start" x="139.888" y="355.5" class="bus">结论</text>
+<path d="M656.112 330V373" stroke="#285dbe" stroke-width="1.4" fill="none" marker-end="url(#yjheada)"/>
+<path d="M668.112 373V330" stroke="#087769" stroke-width="1.4" fill="none" marker-end="url(#yjheadb)"/>
+<text text-anchor="start" x="678.112" y="356" class="bus">USB</text>
+<g transform="translate(129.888 49) scale(1)">
+<g transform="matrix(1 .23 -.47 .72 -38 -40)">
+<path d="M0 74h111l1.9 3.4H1.9Z M111 0l1.9 3.4v74l-1.9 -3.4Z" stroke="#53647b" stroke-width="0.85" fill="#f1f4f7" />
+<rect x="0" y="0" width="111" height="74" rx="0" fill="#ffffff" stroke="#53647b" stroke-width="0.95"/>
+<rect x="0" y="0" width="111" height="13" rx="0" fill="#f1f4f7" stroke="#53647b" stroke-width="0.8"/>
+<circle cx="7" cy="6.5" r="1" stroke="#b2c0d0" fill="#f1f4f7" stroke-width="1.2"/>
+<circle cx="13" cy="6.5" r="1" stroke="#b2c0d0" fill="#f1f4f7" stroke-width="1.2"/>
+<circle cx="19" cy="6.5" r="1" stroke="#b2c0d0" fill="#f1f4f7" stroke-width="1.2"/>
+<rect x="9" y="21" width="92" height="23" rx="3" fill="#e8f0ff" stroke="#285dbe" stroke-width="0.9"/>
+<path d="M16 29h66M16 36h38" stroke="#285dbe" stroke-width="1.45" fill="none" />
+<path d="M11 57l4 4 7-9" stroke="#087769" stroke-width="1.65" fill="none" />
+<path d="M30 56h53M30 62h37" stroke="#53647b" stroke-width="1.1" fill="none" />
+</g>
+</g>
+<text text-anchor="middle" x="129.888" y="110" class="name">目标与验收标准</text>
+<text text-anchor="middle" x="129.888" y="130" class="sub">工作台 · 命令行 · API</text>
+<g transform="translate(396 49) scale(1)">
+<g transform="matrix(1 .23 -.47 .72 -34 -41)">
+<path d="M0 79h105l1.9 3.4H1.9Z M105 0l1.9 3.4v79l-1.9 -3.4Z" stroke="#53647b" stroke-width="0.85" fill="#f1f4f7" />
+<rect x="0" y="0" width="105" height="79" rx="0" fill="#ffffff" stroke="#53647b" stroke-width="0.95"/>
+<path d="M17 39H36M54 39H68V17H89M68 39V62H89M89 17V4H27V22" stroke="#b2c0d0" stroke-width="1.3" fill="none" />
+<path d="M18 39H40M50 39H68V17H88" stroke="#285dbe" stroke-width="1.8" fill="none" />
+<path d="M68 39V62H87" stroke="#087769" stroke-width="1.6" fill="none" />
+<circle cx="16" cy="39" r="5" stroke="#285dbe" fill="#e8f0ff" stroke-width="1.2"/>
+<path d="M45 25 59 39 45 53 31 39Z" stroke="#285dbe" stroke-width="1.2" fill="#e8f0ff" />
+<rect x="80" y="9" width="16" height="16" rx="3" fill="#e8f0ff" stroke="#285dbe" stroke-width="1"/>
+<rect x="80" y="54" width="16" height="16" rx="3" fill="#e1f3ef" stroke="#087769" stroke-width="1"/>
+<path d="M84 62h8M88 58v8" stroke="#087769" stroke-width="1.35" fill="none" />
+<path d="M84 17h8" stroke="#285dbe" stroke-width="1.6" fill="none" />
+</g>
+</g>
+<text text-anchor="middle" x="396" y="110" class="name">测试 Agent</text>
+<text text-anchor="middle" x="396" y="130" class="sub">内置规划 · 路径选择</text>
+<g transform="translate(662.112 49) scale(1)">
+<g transform="matrix(1 .23 -.47 .72 -36 -40)">
+<path d="M0 74h106l1.9 3.4H1.9Z M106 0l1.9 3.4v74l-1.9 -3.4Z" stroke="#53647b" stroke-width="0.85" fill="#f1f4f7" />
+<rect x="0" y="0" width="106" height="74" rx="0" fill="#ffffff" stroke="#53647b" stroke-width="0.95"/>
+<rect x="9" y="9" width="14" height="14" rx="2" fill="#e8f0ff" stroke="#285dbe" stroke-width="1"/>
+<path d="M13 16l3 3 5-7" stroke="#285dbe" stroke-width="1.45" fill="none" />
+<path d="M32 16h63" stroke="#b2c0d0" stroke-width="2.1" fill="none" />
+<path d="M32 16h44" stroke="#285dbe" stroke-width="2" fill="none" />
+<circle cx="76" cy="16" r="3.8" stroke="#285dbe" fill="#ffffff" stroke-width="1.2"/>
+<rect x="9" y="30" width="14" height="14" rx="2" fill="#e8f0ff" stroke="#285dbe" stroke-width="1"/>
+<path d="M13 37l3 3 5-7" stroke="#285dbe" stroke-width="1.45" fill="none" />
+<path d="M32 37h63" stroke="#b2c0d0" stroke-width="2.1" fill="none" />
+<path d="M32 37h27" stroke="#285dbe" stroke-width="2" fill="none" />
+<circle cx="59" cy="37" r="3.8" stroke="#285dbe" fill="#ffffff" stroke-width="1.2"/>
+<rect x="9" y="51" width="14" height="14" rx="2" fill="#e8f0ff" stroke="#285dbe" stroke-width="1"/>
+<path d="M13 58l3 3 5-7" stroke="#285dbe" stroke-width="1.45" fill="none" />
+<path d="M32 58h63" stroke="#b2c0d0" stroke-width="2.1" fill="none" />
+<path d="M32 58h54" stroke="#285dbe" stroke-width="2" fill="none" />
+<circle cx="86" cy="58" r="3.8" stroke="#285dbe" fill="#ffffff" stroke-width="1.2"/>
+</g>
+</g>
+<text text-anchor="middle" x="662.112" y="110" class="name">受控执行器</text>
+<text text-anchor="middle" x="662.112" y="130" class="sub">权限 · 额度 · 防重复</text>
+<g transform="translate(662.112 241) scale(1)">
+<g transform="matrix(1 .23 -.47 .72 -40 -39)">
+<path d="M0 72h113l1.9 3.4H1.9Z M113 0l1.9 3.4v72l-1.9 -3.4Z" stroke="#53647b" stroke-width="0.85" fill="#f1f4f7" />
+<rect x="0" y="0" width="113" height="72" rx="0" fill="#ffffff" stroke="#53647b" stroke-width="0.95"/>
+<path d="M24 13H90M24 60H90" stroke="#b2c0d0" stroke-width="1.1" fill="none" />
+<rect x="9" y="20" width="28" height="31" rx="3" fill="#e8f0ff" stroke="#285dbe" stroke-width="1"/>
+<path d="M23 13v7M23 51v9" stroke="#53647b" stroke-width="1" fill="none" />
+<rect x="42" y="20" width="28" height="31" rx="3" fill="#e8f0ff" stroke="#285dbe" stroke-width="1"/>
+<path d="M56 13v7M56 51v9" stroke="#53647b" stroke-width="1" fill="none" />
+<rect x="75" y="20" width="28" height="31" rx="3" fill="#e1f3ef" stroke="#087769" stroke-width="1"/>
+<path d="M89 13v7M89 51v9" stroke="#53647b" stroke-width="1" fill="none" />
+<circle cx="21" cy="33" r="6" stroke="#285dbe" fill="#ffffff" stroke-width="1.2"/>
+<path d="M25 38l6 6 M49 41l13-13M52 28h10v10" stroke="#285dbe" stroke-width="1.6" fill="none" />
+<path d="M80 36h4l3-8 5 15 3-7h4" stroke="#087769" stroke-width="1.55" fill="none" />
+</g>
+</g>
+<text text-anchor="middle" x="662.112" y="302" class="name">通用操作</text>
+<text text-anchor="middle" x="662.112" y="322" class="sub">观察 · 导航 · 发送并等待</text>
+<g transform="translate(396 241) scale(1)">
+<g transform="matrix(1 .23 -.47 .72 -41 -30)">
+<path d="M0 72h103l1.9 3.4H1.9Z M103 0l1.9 3.4v72l-1.9 -3.4Z" stroke="#53647b" stroke-width="0.85" fill="#f1f4f7" />
+<rect x="0" y="0" width="103" height="72" rx="0" fill="#ffffff" stroke="#53647b" stroke-width="0.95"/>
+</g>
+<g transform="matrix(1 .23 -.47 .72 -34 -41)">
+<path d="M0 72h103l1.9 3.4H1.9Z M103 0l1.9 3.4v72l-1.9 -3.4Z" stroke="#53647b" stroke-width="0.85" fill="#f1f4f7" />
+<rect x="0" y="0" width="103" height="72" rx="0" fill="#ffffff" stroke="#53647b" stroke-width="0.95"/>
+<rect x="9" y="10" width="42" height="35" rx="1" fill="#e1f3ef" stroke="#087769" stroke-width="0.9"/>
+<circle cx="39" cy="20" r="3.5" stroke="#087769" fill="#ffffff" stroke-width="1.2"/>
+<path d="M11 40l12-17 12 13 6-7 8 11" stroke="#087769" stroke-width="1.35" fill="none" />
+<path d="M60 14h34M60 22h27M60 30h32M60 38h17" stroke="#53647b" stroke-width="1.1" fill="none" />
+<path d="M10 55h12l4-6 6 12 6-6h53" stroke="#087769" stroke-width="1.55" fill="none" />
+</g>
+</g>
+<text text-anchor="middle" x="396" y="302" class="name">本轮证据</text>
+<text text-anchor="middle" x="396" y="322" class="sub">回复 · 图片 · 前台窗口</text>
+<g transform="translate(129.888 241) scale(1)">
+<g transform="matrix(1 .23 -.47 .72 -35 -39)">
+<path d="M0 74h104l1.9 3.4H1.9Z M104 0l1.9 3.4v74l-1.9 -3.4Z" stroke="#53647b" stroke-width="0.85" fill="#f1f4f7" />
+<rect x="0" y="0" width="104" height="74" rx="0" fill="#ffffff" stroke="#53647b" stroke-width="0.95"/>
+<path d="M52 9v56" stroke="#b2c0d0" stroke-width="1.4" fill="none" />
+<rect x="9" y="11" width="8" height="9" rx="1" fill="#e8f0ff" stroke="#285dbe" stroke-width="0.8"/>
+<path d="M23 16h20" stroke="#53647b" stroke-width="1.2" fill="none" />
+<path d="M60 16h18" stroke="#53647b" stroke-width="1.15" fill="none" />
+<path d="M84 16l4 4 8-9" stroke="#087769" stroke-width="1.65" fill="none" />
+<rect x="9" y="30" width="8" height="9" rx="1" fill="#e8f0ff" stroke="#285dbe" stroke-width="0.8"/>
+<path d="M23 35h20" stroke="#53647b" stroke-width="1.2" fill="none" />
+<path d="M60 35h18" stroke="#53647b" stroke-width="1.15" fill="none" />
+<path d="M84 35l4 4 8-9" stroke="#087769" stroke-width="1.65" fill="none" />
+<rect x="9" y="49" width="8" height="9" rx="1" fill="#e8f0ff" stroke="#285dbe" stroke-width="0.8"/>
+<path d="M23 54h20" stroke="#53647b" stroke-width="1.2" fill="none" />
+<path d="M60 54h18" stroke="#53647b" stroke-width="1.15" fill="none" />
+<path d="M84 54l4 4 8-9" stroke="#087769" stroke-width="1.65" fill="none" />
+</g>
+</g>
+<text text-anchor="middle" x="129.888" y="302" class="name">独立验收</text>
+<text text-anchor="middle" x="129.888" y="322" class="sub">确定性规则 / 语义判断</text>
+<g transform="translate(129.888 426) scale(1)">
+<g transform="matrix(1 .23 -.47 .72 -19 -42)">
+<path d="M0 90h80l1.9 3.4H1.9Z M80 0l1.9 3.4v90l-1.9 -3.4Z" stroke="#53647b" stroke-width="0.85" fill="#f1f4f7" />
+<rect x="0" y="0" width="80" height="90" rx="0" fill="#ffffff" stroke="#53647b" stroke-width="0.95"/>
+<path d="M10 12h36M10 20h23" stroke="#087769" stroke-width="1.7" fill="none" />
+<rect x="10" y="29" width="60" height="30" rx="1" fill="#f1f4f7" stroke="#b2c0d0" stroke-width="0.8"/>
+<path d="M17 51l12-6 10 4 13-13 10 3" stroke="#087769" stroke-width="1.6" fill="none" />
+<circle cx="52" cy="36" r="2.2" stroke="#087769" fill="#e1f3ef" stroke-width="1.2"/>
+<path d="M11 68h57M11 75h41" stroke="#53647b" stroke-width="1.1" fill="none" />
+</g>
+</g>
+<text text-anchor="middle" x="129.888" y="487" class="name">测试报告</text>
+<text text-anchor="middle" x="129.888" y="507" class="sub">判定 · 依据 · 分段耗时</text>
+<g transform="translate(662.112 426) scale(1)">
+<g transform="matrix(1 .23 -.47 .72 -5 -45)">
+<rect x="1" y="3" width="56" height="103" rx="9" fill="#f1f4f7" stroke="#53647b" stroke-width="0.9"/>
+<rect x="0" y="0" width="56" height="103" rx="9" fill="#ffffff" stroke="#53647b" stroke-width="1.1"/>
+<rect x="4" y="5" width="48" height="92" rx="6" fill="#f1f4f7" stroke="#b2c0d0" stroke-width="0.8"/>
+<rect x="21" y="8" width="14" height="3" rx="1.5" fill="#53647b" stroke="none" stroke-width="1"/>
+<rect x="10" y="20" width="35" height="26" rx="2" fill="#ffffff" stroke="#087769" stroke-width="0.9"/>
+<path d="M13 42l11-14 8 10 5-6 5 10" stroke="#087769" stroke-width="1.1" fill="none" />
+<path d="M10 56h35M10 63h22M10 70h28" stroke="#53647b" stroke-width="1" fill="none" />
+<rect x="8" y="80" width="40" height="10" rx="5" fill="#ffffff" stroke="#53647b" stroke-width="0.8"/>
+<circle cx="42" cy="85" r="2.1" stroke="#285dbe" fill="#e8f0ff" stroke-width="1.2"/>
+<path d="M23 94h10" stroke="#53647b" stroke-width="1.15" fill="none" />
+</g>
+<path d="M22 17l16 4Q52 24 54 13l1-7" stroke="#53647b" stroke-width="1.4" fill="none" />
+<rect x="51" y="-4" width="8" height="12" rx="1" fill="#f1f4f7" stroke="#53647b" stroke-width="1"/>
+<rect x="53" y="-8" width="4" height="4" rx="0" fill="#ffffff" stroke="#53647b" stroke-width="0.8"/>
+</g>
+<text text-anchor="middle" x="662.112" y="487" class="name">应用与设备适配</text>
+<text text-anchor="middle" x="662.112" y="507" class="sub">小艺 · HDC · 鸿蒙真机</text>
+<path d="M324 392H468" stroke="#b2c0d0" stroke-width="1" fill="none" />
+<text text-anchor="middle" x="396" y="419" class="bus">测试判定</text>
+<text text-anchor="middle" x="396" y="441" class="sub">通过 · 失败 · 待复核</text>
+<path d="M324 462H468" stroke="#b2c0d0" stroke-width="1" fill="none" />
+</g>
+</svg>

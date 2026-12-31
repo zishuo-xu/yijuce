@@ -40,12 +40,13 @@ python bench.py test --case examples/fixed-input.json --execute --junit result.x
 
 ## 接入其他模型
 
-在「模型与 API」中分别配置文本模型和视觉模型。接口兼容 Chat Completions，地址可填以 /v1 结尾的根路径，或完整的 /chat/completions 地址。仅接受 HTTPS，回环地址也允许 HTTP。模型应在 `choices[0].message.content` 中返回 JSON 字符串。
+默认只配置一个多模态模型。它负责规划、动态选路和验收。启用图片验收时使用同一地址、模型 ID 和密钥。接口兼容 Chat Completions，地址可填以 /v1 结尾的根路径，或完整的 /chat/completions 地址。仅接受 HTTPS，回环地址也允许 HTTP。模型应在 `choices[0].message.content` 中返回 JSON 字符串。
 
 | 变量 | 作用 |
 | --- | --- |
-| XY_PLAN_URL、XY_PLAN_MODEL、XY_PLAN_KEY | 自定义规划和文字语义验收服务 |
-| XY_VISION_URL、XY_VISION_MODEL、XY_VISION_KEY | 可选视觉验收服务，需要支持 image_url 数据图 |
+| XY_MODEL_URL、XY_MODEL_ID、XY_MODEL_KEY | 统一的模型配置，图片理解需要支持内嵌 JPEG 的 image_url |
+| XY_PLAN_URL、XY_PLAN_MODEL、XY_PLAN_KEY | 兼容旧版的独立规划和文字验收服务 |
+| XY_VISION_URL、XY_VISION_MODEL、XY_VISION_KEY | 兼容旧版的独立图片验收服务 |
 | XY_VIDEO_URL、XY_VIDEO_MODEL、XY_VIDEO_KEY | 独立可选的整段视频服务，需支持 video_url 内联数据 |
 | XY_DISABLE_REUSE | 值设为 1 时不复用批次中的 USB 通道 |
 | OPENCODE_GO_API_KEY | 使用默认 OpenCode Go 时的凭据。也可使用本机 OpenCode 的 opencode-go 项 |
@@ -54,7 +55,31 @@ python bench.py test --case examples/fixed-input.json --execute --junit result.x
 | HDC_PATH | 指定 HDC 可执行文件 |
 | XY_DISABLE_RPC、XY_STANDARD_TAP、XY_DISABLE_PASTE | 值设为 1 时分别禁用高速通道、改用标准点击、关闭 testhelper 快速粘贴 |
 
-默认文本接口使用 OpenCode Go 专属地址 https://opencode.ai/inference/go/v1 ，模型为 deepseek-v4.1-flash。请求失败会显示服务名或 HTTP 状态，不切换计费渠道。自定义接口使用独立密钥。网页配置仅在当前进程有效。省略某个字段会保留现有配置。planner 显式传 null 时恢复默认文本服务，vision 传 null 时停用视觉服务。密钥不写入报告。
+默认使用 OpenCode Go 订阅地址 `https://opencode.ai/inference/go/v1` 和 `deepseek-v4.1-flash`。接口异常时不自动切换渠道。自定义接口使用自己的密钥。网页配置在本次进程内有效。不要同时设置 `XY_MODEL_URL` 和旧版分项地址。
+
+### 先测试连接再应用
+
+`POST /v1/check-model` 提交 `{}` 检查当前模型。也可以传入候选模型。以下示例在工作台启动后执行，使用本机已授权的 Go 订阅，不连接手机。
+
+```python
+import client
+
+candidate = {"model": {"provider": "opencode-go", "model": "deepseek-v4.1-flash"}}
+probe = client.call("check-model", candidate)
+print(probe["items"], probe["seconds"])
+if probe["ok"]:
+    client.call("config", candidate)
+```
+
+`connected` 表示接口响应成功，`ok` 表示额外通过计划校验和双图色块测试。`items` 标明每项结果，`model_usage` 记录实际调用。最多发起两次请求，可能消耗模型额度。仅使用内置翻译任务和临时合成的色卡。检查不改变已选配置，不读取手机或报告。
+
+自定义候选对象为 `{"model":{"url":"https://example.com/v1","model":"模型 ID","key":"服务密钥"}}`。请从本机安全读取密钥，避免写入脚本或命令历史。`GET /v1/state` 的 `model_shared` 表示文字和图片是否共用模型。`text_configured` 只反映本机配置，不代表远端连接。轮询状态不会请求模型。选择统一配置会取代旧分项配置。不能同时传入 `model` 和 `planner` 或 `vision`。旧版 `planner`、`vision` 仍可用于保留独立的图片数据边界。`visual` 默认关闭。
+
+### 绑定预览与执行
+
+单条预览命令 `python bench.py run "测试目标" --brief` 返回 `plan_id`。传 `--execute --plan-id 编号` 可限定本次运行只能使用已预览的计划。请保持同一工作台进程。编号绑定目标、逐轮输入、示范和经校验的计划，最多有效 10 分钟。过期、配置变化或内容不一致会停止执行，绝不临时另生成一份计划直接运行。
+
+`request_id` 用于识别一次提交，可由调用方提供。网络中断时先用同一编号查询回执。查不到记录不等于手机没有收到指令。先核对设备或记录，避免重复提交。`plan_id` 只约束计划，不承担请求去重。
 
 模型规划输出的 steps 数组以应用层控制动作为单位，最终须有验收。完整参数约束见 cloud.py 中的 PLAN 和 validate。下列内容只是一个可能的规划结果，测试用例本身无需包含步骤。
 
@@ -76,7 +101,11 @@ python bench.py test --case examples/fixed-input.json --execute --junit result.x
 | GET /v1/device | connected 表示 HDC 识别到一台设备，不保证已解锁 |
 | POST /v1/samples | 上传二进制样图，返回 sample 文件名 |
 | POST /v1/plan | 提交 task 和可选 inputs，仅规划，返回 steps、uses_image、turns、prompt、mode 和 expect |
-| POST /v1/runs | task 与 execute=true 必填。可选 request_id、inputs、sample、visual、auto_import。返回 HTTP 202 和 id |
+| POST /v1/plan/usage | 仅预览，返回 plan_id、plan、messages、checks、effects、model_usage |
+| POST /v1/runs | task 与 execute=true 必填。可选 request_id、plan_id、inputs、sample、visual、auto_import。返回 HTTP 202 和 id |
+| GET /v1/receipts/{request_id} | 按提交编号查找 found、run_id、plan_id，不触发重发 |
+| GET /v1/runs/recent | 最近 100 条任务的轻量列表 |
+| GET /v1/runs/{id}/summary | 返回验收结果、证据摘要、发送状态与分段耗时 |
 | GET /v1/runs | 最新 100 个任务，含本机详细记录 |
 | GET /v1/runs/{id} | 单次任务状态、steps 所在的 plan、turns、checks、timing、trace 和 events |
 | POST /v1/runs/{id}/stop | 提交空对象。在下个检查点停止，已发送的指令不能撤回 |
@@ -84,7 +113,7 @@ python bench.py test --case examples/fixed-input.json --execute --junit result.x
 | GET、POST /v1/cases | 列出或保存自然语言用例。保存相同内容会返回同一编号 |
 | GET /v1/cases/{id} | 单个用例，含 id、version、name、task 及可选设置 |
 | POST /v1/cases/{id}/run | 提交 execute=true 和可选 request_id 复跑 |
-| POST /v1/config | 仅修改提交的 planner 或 vision。兼容服务用 url、model、key，停用自定义配置传 null |
+| POST /v1/config | 应用 model 配置。兼容旧版的分项设置，运行期间拒绝切换 |
 
 Python 集成示例可在项目目录且工作台运行时使用。下面的示例实际操作测试手机，只检查界面。
 
@@ -185,19 +214,19 @@ GET /v1/state 提供 local_vision_available 与 local_vision_selected。POST /v1
 
 | 方法与路径 | 合约 |
 | --- | --- |
-| POST /v1/check-model | 空对象验证当前文字服务，也可只传候选 planner。用公开样例检查规划和正反例。会请求模型，不改设置，不操作手机 |
+| POST /v1/check-model | 验证当前或候选 model。只传旧版 planner 时保留原有翻译正反例自检 |
 | POST /v1/config/video | 传入 video 对象，含 url、model 和 key。显式传 null 停用。每次改动都会更新确认版本 |
 | GET /v1/learn/example | 取内置模拟观察数据。无设备动作 |
 | POST /v1/learn | 接收 recording 和可选 save 布尔值。先校验整份时间线，再生成用例，没有执行授权 |
 | POST /v1/learn/video | 发送 MP4 或 WebM 原始字节，另带 X-XY-Video-Consent 请求头。值为用户确认当前目标服务后从 state.video.revision 取得的版本。返回观察数据，另调 learn 生成用例 |
 
-`POST /v1/config` 的 planner 可为 `{"provider":"opencode-go","model":"deepseek-v4.1-flash"}`、同渠道已登记的 Pro、已安装时的 `{"provider":"mlx"}` 或自定义地址对象。各服务密钥独立。整段视频分析只走单独配置的兼容服务，不向文本或静态图片服务回退。
+`POST /v1/config` 的 `model`（兼容旧字段 `planner`）可为 `{"provider":"opencode-go","model":"deepseek-v4.1-flash"}`、同渠道已登记的 Pro、已安装时的 `{"provider":"mlx"}` 或自定义地址对象。各服务密钥独立。整段视频分析只走单独配置的兼容服务，不向文本或静态图片服务回退。
 
 前台验收用 `scope=state`、`submit state` 和 `verify foreground`。可用目标在 `GET /v1/state` 的 foreground_apps 中。执行前要求任务、输入命令和目标一致。验收时核对焦点持续时间和交互窗口。若用户要求返回，单独检查恢复结果。应用内部的计算、闹钟列表和系统设置没有相应观测能力，不能用前台检查替代。
 
 用户要求“先问答并核对，再启动应用”时，计划须保留前一轮问答和验收。后续输入的来源引文须覆盖原任务的启动命令。问答验收未通过或缺少证据时，执行器在输入启动命令前停止。对包含分支条件或仅询问既有状态的表述，建议先检查预览是否保留了全部要求。执行器不支持条件分支。
 
-小艺修图接续计划在 open 后显式选择 agent。中间的 generated 只表示首图可用。第二轮通过 source_turn 绑定第一轮，在同一对话只发送文字。脚本预览可查看实际生成的动作。单轮文生图的内容仍需视觉验收。文字模型核验看图回答时不接收图片，缺少用户提供的参考事实时会保留为待复核。
+小艺修图接续计划在 open 后显式选择 agent。中间的 generated 只表示首图可用。第二轮通过 source_turn 绑定第一轮，在同一对话只发送文字。脚本预览可查看实际生成的动作。单轮文生图的内容仍需视觉验收。看图问答使用同一模型且明确设置 `visual=true` 时，可对照本轮绑定的样图核对文字回答。复验需同时传入 `semantic=true` 和 `visual=true`。图片摘要不匹配或无法确认已选图时不会传图。未授权图片时，验收只依据文字和测试者给出的参考事实，依据不足时为待复核。
 
 批次结束自动保存 HTML。在 `--execute` 命令上同时使用 `--html my-report.html` 可另存一份。网页可以通过 `?batch=<id>`、`?case=<id>`、`?run=<id>` 或 `?learn=1` 查看已有数据，打开链接不会自动运行。批次内相同目标、固定原话和示范先合并规划，再逐项还原次序与预算。相同模型上的并发规划请求共享未完成的结果，失败后可以重新请求。成功的计划缓存有效期为 10 分钟。
 
@@ -291,7 +320,7 @@ GET /v1/state 提供 local_vision_available 与 local_vision_selected。POST /v1
 
 ## 混合决策
 
-0.9 支持在服务空闲时改变动态选路和首判。默认保持原来的文字模型路径。前端的「模型与 API」与下面的代码调用同一接口。在项目目录内运行以下代码时，本地工作台需已启动。`client.call` 从本机读取工作台身份令牌。
+0.9 支持在服务空闲时改变动态选路和首判。默认使用当前模型。前端的「模型与 API」与下面的代码调用同一接口。在项目目录内运行以下代码时，本地工作台需已启动。`client.call` 从本机读取工作台身份令牌。
 
 ```python
 import client
@@ -312,7 +341,7 @@ print(client.call("state")["planner"])
 
 此时 `GET /v1/state`、单条及批次记录带有 `decision.scope`，值为 `route`。Jev 只能接收导航投影。文字判断包括多轮中间结果和批量并行验收，均使用本机规则与已选文字模型。省略 `scope` 或传入 `all` 会启用选路与短答首判，返回结构保持 0.9.0 格式，省略该字段。其他值将被拒绝。导航开关不影响图片、识屏和前台窗口证据要求。
 
-也可以用 `POST /v1/config` 一次提交 `planner`、`vision` 和 `decision` 三个独立字段。`decision` 的值是上面的对象。混合配置会先用公开测试数据调用一次模型，响应的 `probe_usage` 记录这次调用，不计入后续任务。切换失败保留原来的配置，运行期间禁止改配置。更改文字模型时若未同时指定决策层，会关闭旧决策层，避免换成本机推理后意外继续调用云端。查询 `GET /v1/state` 检查 `decision.mode` 与 `available`，服务器不会返回密钥。
+也可以用 `POST /v1/config` 一次提交 `model` 和 `decision`，或兼容旧版独立字段。`decision` 的值是上面的对象。混合配置会先用公开测试数据调用一次模型，响应的 `probe_usage` 记录这次调用，不计入后续任务。切换失败保留原来的配置，运行期间禁止改配置。更改文字模型时若未同时指定决策层，会关闭旧决策层，避免换成本机推理后意外继续调用云端。查询 `GET /v1/state` 检查 `decision.mode` 与 `available`，服务器不会返回密钥。
 
 | 决策通道 | 固定模型与地址 | 身份凭据 |
 | --- | --- | --- |

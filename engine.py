@@ -1,4 +1,5 @@
 import datetime
+import hmac
 import json
 import os
 import re
@@ -11,11 +12,13 @@ from copy import deepcopy
 from functools import partial
 
 import cloud
+import connection
 import conversation
 import editor
 import foreground
 import grading
 import imagechain
+import intent
 import jev
 import localvision
 import modelmeter
@@ -25,10 +28,12 @@ import recheck
 import recording
 import screenreader
 import sensing
+import supervision
 import toolbar
 from batches import BatchQueue
 from cases import fixed_inputs
 from device import ROOT, Driver
+from interaction import Exchange, Message
 from reporting import render
 
 SAMPLES = ROOT / "samples"
@@ -79,8 +84,55 @@ def save_preview(im, path):
 
 def report(j):
     f = REPORTS / j["id"]
+    if item := supervision.outcome(j):
+        j["outcome"] = item
     (f / "report.html").write_text(render(f, j))
     atomic(f / "run.json", j)
+
+
+def prepare_handoff(d, session, p, j, retain, message, has_attachment):
+    """Speculation is local. Never alter the current message or issue an action."""
+    kind = message.expect
+    proof_required = message.screen
+    last = len(j["turns"]) == p["turns"]
+    upcoming = getattr(session, "next_ranking", None)
+    if (
+        upcoming is not None
+        and kind == "text"
+        and not upcoming.offered
+        and d.link
+        and getattr(d, "fast_observe", False)
+        and not has_attachment
+        and (not getattr(d, "experience", None) or d.experience.snapshot()["enabled"])
+    ):
+        d.lookahead = upcoming
+    if (
+        upcoming is not None
+        and not proof_required
+        and d.link
+        and kind == "text"
+        and not has_attachment
+        and last
+        and getattr(d, "fast_observe", False)
+        and isinstance(d, Driver)
+        and not getattr(d, "agent", None)
+        and not j.get("conversation")
+        and (not getattr(d, "experience", None) or d.experience.snapshot()["enabled"])
+    ):
+        session.toolbar = d.next_toolbar = toolbar.Transfer(upcoming)
+    if (
+        session is not None
+        and retain
+        and kind == "text"
+        and not has_attachment
+        and last
+        and upcoming is None
+        and isinstance(d, Driver)
+        and editor.permitted(d)
+        and not any(p.get(k) for k in ("scope", "agent", "uses_image", "context_image"))
+        and not any(j.get(k) for k in ("conversation", "demonstration", "auto_import"))
+    ):
+        d.next_field = editor.Transfer()
 
 
 class Runner:
@@ -111,9 +163,19 @@ class Runner:
         self.stop = threading.Event()
         self.cache = {}
         self.pending_plans = {}
+        self.request_index = {}
         self.planner_revision = 0
+        self.preview_epoch = os.urandom(32)
+        # Explicit split configurations from earlier versions remain opt-in.
         self.planner = self.env("PLAN")
         self.vision = self.env("VISION")
+        self.shared_model = not self.planner and not self.vision
+        if os.getenv("XY_MODEL_URL"):
+            if not self.shared_model:
+                raise ValueError("单模型配置与旧版分项配置不能同时启用。")
+            self.planner = cloud.adapter(
+                os.environ["XY_MODEL_URL"], os.getenv("XY_MODEL_ID", ""), os.getenv("XY_MODEL_KEY", "")
+            )
         self.video = self.env("VIDEO")
         self.video_revision = uuid.uuid4().hex
 
@@ -135,6 +197,8 @@ class Runner:
             if enabled and not localvision.available():
                 raise ValueError("尚未安装本机视觉模型。")
             self.vision = localvision.config() if enabled else None
+            self.shared_model = False
+            self.preview_epoch = os.urandom(32)
 
     def config_video(self, data):
         with self.lock:
@@ -178,13 +242,26 @@ class Runner:
             ):
                 return dict(provider="opencode-go", model=data["model"])
             if text and data == {"provider": "mlx"} and localvision.available():
-                return dict(local_mlx=True, model="本机文字 · MLX")
+                return dict(local_mlx=True, model="本机 MLX")
             raise ValueError("模型选项不受支持，或本机模型未安装。")
         if set(data) - {"url", "model", "key"} or not all(
             isinstance(data.get(v, ""), str) for v in ("url", "model", "key")
         ):
             raise ValueError("模型参数格式错误。")
         return cloud.adapter(data.get("url", ""), data.get("model", ""), data.get("key", ""))
+
+    @staticmethod
+    def explicit_model(api):
+        return api or {"provider": "opencode-go", "model": cloud.MODEL}
+
+    def image_api(self):
+        """Resolve an endpoint only. The caller still needs an explicit visual request."""
+        if self.vision or not self.shared_model:
+            return self.vision
+        return self.explicit_model(self.planner)
+
+    def image_ready(self):
+        return bool(self.vision) or (self.shared_model and self.text_configured())
 
     def choose(self, payload):
         def primary(data):
@@ -208,10 +285,20 @@ class Runner:
         with self.lock:
             if self.active or self.batches.active:
                 raise RuntimeError("请等待当前任务结束。")
-            if not isinstance(body, dict) or set(body) - {"planner", "vision", "decision"}:
+            if not isinstance(body, dict) or set(body) - {"model", "planner", "vision", "decision"}:
                 raise ValueError("请检查模型参数。")
-            planner = self.provider(body["planner"], text=True) if "planner" in body else self.planner
-            vision = self.provider(body["vision"], text=False) if "vision" in body else self.vision
+            shared = self.shared_model
+            if "model" in body:
+                if body["model"] is None or {"planner", "vision"} & body.keys():
+                    raise ValueError("请只指定一个模型。")
+                planner = self.provider(body["model"], text=True)
+                vision = None
+                shared = True
+            else:
+                planner = self.provider(body["planner"], text=True) if "planner" in body else self.planner
+                vision = self.provider(body["vision"], text=False) if "vision" in body else self.vision
+                if {"planner", "vision"} & body.keys():
+                    shared = False
             # Private/local planners cannot silently inherit a cloud decision layer.
             candidate = self.hybrid if planner == self.planner else None
             probe = modelmeter.Meter()
@@ -239,22 +326,34 @@ class Runner:
                 self.routes.clear()
             if self.hybrid and candidate is not self.hybrid:
                 self.hybrid.close()
+            if body:
+                self.preview_epoch = os.urandom(32)
             self.planner, self.vision, self.hybrid = planner, vision, candidate
+            self.shared_model = shared
             return probe.summary()
 
     def check_model(self, body):
         """Probe a candidate with public fixtures only, before changing any configuration."""
-        if not isinstance(body, dict) or set(body) - {"planner"}:
-            raise ValueError("模型自检只接受文字模型配置。")
+        if not isinstance(body, dict):
+            raise ValueError("请检查要测试的模型。")
+        legacy = set(body) == {"planner"}
+        if not legacy and (
+            set(body) - {"scope", "model"}
+            or body.get("scope", "connection") != "connection"
+            or ("model" in body and body["model"] is None)
+        ):
+            raise ValueError("请只指定要测试的模型。")
+        key = "planner" if legacy else "model"
         with self.lock:
             if self.active or self.batches.active:
                 raise RuntimeError("请等待当前测试结束。")
-            api = self.provider(body["planner"], text=True) if "planner" in body else self.planner
+            api = self.provider(body[key], text=True) if key in body else self.planner
         name = api["model"] if api else cloud.MODEL
+        probe = cloud.probe if legacy else connection.probe
         if api and api.get("local_mlx"):
             with localvision.session(api) as local:
-                return cloud.probe(local, name)
-        return cloud.probe(api, name)
+                return probe(local, name)
+        return probe(api if legacy else self.explicit_model(api), name)
 
     def preview(self, task, inputs=None, demonstration=None):
         if not isinstance(task, str) or not 1 <= len(task.strip()) <= 1200:
@@ -268,7 +367,7 @@ class Runner:
             api = self.planner
             token = (self.planner_revision, key)
             cached = self.cache.get(key)
-            if cached and time.monotonic() - cached[0] < 600:
+            if cached and time.monotonic() - cached[0] < intent.TTL:
                 return recording.align(
                     cloud.validate(deepcopy(cached[1]), task, self.app_name), demonstration
                 )
@@ -300,13 +399,56 @@ class Runner:
         result = cloud.validate(deepcopy(shared.result()), task, self.app_name)
         return recording.align(result, demonstration)
 
+    def describe_plan(self, task, inputs=None, demonstration=None):
+        """Bind a preview to this process, its configuration and the validated actions."""
+        with self.lock:
+            epoch = self.preview_epoch
+        plan = self.preview(task, inputs, demonstration)
+        with self.lock:
+            if epoch != self.preview_epoch:
+                raise ValueError("模型配置在预览期间已改变，请重新预览。")
+            demo = recording.normalize(demonstration, task, inputs) if demonstration is not None else None
+            return dict(
+                protocol=intent.PROTOCOL,
+                plan=plan,
+                **intent.describe(plan),
+                plan_id=intent.plan_id(epoch, task, inputs, demo, plan),
+            )
+
+    def bound_plan(self, token, task, inputs, demo):
+        """Called inside the start lock. An expired preview must never cause a fresh model call."""
+        invalid = "预览已过期或内容、模型有变化。请重新预览后再运行。"
+        if not isinstance(token, str) or not re.fullmatch("p1_[a-f0-9]{64}", token):
+            raise ValueError(invalid)
+        cached = self.cache.get((task, tuple(inputs or [])))
+        if cached is None or time.monotonic() - cached[0] >= intent.TTL:
+            raise ValueError(invalid)
+        plan = recording.align(cloud.validate(deepcopy(cached[1]), task, self.app_name), demo)
+        if not hmac.compare_digest(token, intent.plan_id(self.preview_epoch, task, inputs, demo, plan)):
+            raise ValueError(invalid)
+        return plan
+
+    def text_configured(self):
+        """Report local configuration only. Do not contact or expose the provider."""
+        if self.planner and self.planner.get("provider") != "opencode-go":
+            return True
+        try:
+            key = cloud.credential()
+            return isinstance(key, str) and bool(key.strip())
+        except (RuntimeError, OSError, TypeError, ValueError):
+            return False
+
     def state(self):
         with self.lock:
+            ready = self.text_configured()
+            image = self.image_api() if ready or self.vision else None
             return dict(
                 active=self.active,
                 decision=self.decision_state(),
                 batch=self.batches.active,
                 app=self.app_name,
+                text_configured=ready,
+                model_shared=self.shared_model and not self.vision,
                 planner=self.planner["model"] if self.planner else cloud.MODEL,
                 local_planner_selected=bool(self.planner and self.planner.get("local_mlx")),
                 text_provider=(
@@ -331,7 +473,7 @@ class Runner:
                 )
                 if self.video
                 else None,
-                vision=self.vision["model"] if self.vision else None,
+                vision=image["model"] if image else None,
                 local_vision_available=localvision.available(),
                 screen_reader=screenreader.available(),
                 local_vision_selected=bool(self.vision and self.vision.get("local_mlx")),
@@ -344,8 +486,22 @@ class Runner:
                 ],
             )
 
+    def lookup_request(self, request_id):
+        # Submitted jobs keep their request ID. Index the ID only, never cache
+        # changing evidence. Newly imported or restarted jobs are discovered lazily.
+        with self.lock:
+            for path in REPORTS.glob("*/run.json"):
+                if path not in self.request_index:
+                    data = json.loads(path.read_text())
+                    self.request_index[path] = data.get("request_id")
+                if self.request_index[path] == request_id:
+                    return json.loads(path.read_text())
+        return None
+
     def start(self, body, *, owner=None, prepared=None, session=None, retain=False):
         with self.lock:
+            if "actions" in body or "steps" in body or "plan" in body:
+                raise ValueError("请先预览操作，仅凭预览编号启动。")
             if owner != self.batches.active:
                 raise RuntimeError("手机正由批量测试占用。")
             preparation = conversation.options(body)
@@ -360,22 +516,22 @@ class Runner:
             if request_id is not None:
                 if not isinstance(request_id, str) or not re.fullmatch("[a-zA-Z0-9_-]{8,96}", request_id):
                     raise ValueError("request_id 需为 8 至 96 位字母、数字、下划线或连字符。")
-                for path in REPORTS.glob("*/run.json"):
-                    data = json.loads(path.read_text())
-                    if data.get("request_id") == request_id:
-                        if data.get("conversation", {}) != preparation or any(
-                            data.get(k) != v
-                            for k, v in [
-                                ("task", body.get("task")),
-                                ("inputs", inputs),
-                                ("demonstration", demo),
-                                ("sample", body.get("sample", data.get("sample"))),
-                                ("visual_requested", body.get("visual") is True),
-                                ("auto_import", body.get("auto_import") is True),
-                            ]
-                        ):
-                            raise RuntimeError("请求编号已用于另一项测试。")
-                        return data["id"]
+                data = self.lookup_request(request_id)
+                if data is not None:
+                    if data.get("conversation", {}) != preparation or any(
+                        data.get(k) != v
+                        for k, v in [
+                            ("task", body.get("task")),
+                            ("inputs", inputs),
+                            ("demonstration", demo),
+                            ("sample", body.get("sample", data.get("sample"))),
+                            ("visual_requested", body.get("visual") is True),
+                            ("auto_import", body.get("auto_import") is True),
+                            ("plan_id", body.get("plan_id")),
+                        ]
+                    ):
+                        raise RuntimeError("请求编号已用于另一项测试。")
+                    return data["id"]
             if self.active:
                 raise RuntimeError("手机已有运行中的任务。")
             self.decision_ready()
@@ -391,8 +547,12 @@ class Runner:
                 raise ValueError("请填写有效的测试任务。")
             if body.get("execute") is not True:
                 raise ValueError("真机发送可能消耗积分，须明确传入 execute=true。")
-            if body.get("visual") is True and not self.vision:
-                raise ValueError("请先配置视觉模型。")
+            if "plan_id" in body:
+                if owner is not None or prepared is not None:
+                    raise ValueError("不能覆盖批次已有计划。")
+                prepared = self.bound_plan(body["plan_id"], task, inputs, demo)
+            if body.get("visual") is True and not self.image_ready():
+                raise ValueError("请先配置支持图片输入的模型。")
             if any(k in body and type(body[k]) is not bool for k in ("auto_import", "visual")):
                 raise ValueError("测试选项须为布尔值。")
             for folder in (REPORTS, SAMPLES):
@@ -418,6 +578,8 @@ class Runner:
                 status="running",
                 timing={},
             )
+            if "plan_id" in body:
+                job["plan_id"] = body["plan_id"]
             if demo:
                 job["demonstration"] = demo
             atomic(REPORTS / rid / "run.json", job)
@@ -512,9 +674,9 @@ class Runner:
             return result, round(clock() - start, 3)
 
         def inspect_image(src, out, criterion, mode, turn):
-            vision = self.vision if j.get("visual_requested") else None
+            vision = self.image_api() if j.get("visual_requested") else None
             if vision:
-                log("调用已配置的视觉模型")
+                log("用选定模型核对图片")
             v, details = usage.call(
                 "vision",
                 recheck.image_check,
@@ -533,7 +695,9 @@ class Runner:
             return v
 
         try:
-            log("复核批次计划，同时建立 USB 测试会话" if prepared else "解析任务，同时建立 USB 测试会话")
+            log(
+                "复核已生成的计划，同时建立 USB 测试会话" if prepared else "解析任务，同时建立 USB 测试会话"
+            )
             with ThreadPoolExecutor(max_workers=2) as workers:
                 planning = workers.submit(plan)
                 link = workers.submit(boot)
@@ -572,6 +736,7 @@ class Runner:
                 name = valid(j["sample"])
                 src = quality.load(SAMPLES / name)
                 save_preview(src, f / "input.png")
+                attachment_sha256 = imagechain.checksum(f / "input.png")
                 if j["auto_import"]:
                     d.import_sample(name, src)
                 add("样图准备", clock() - t)
@@ -672,109 +837,63 @@ class Runner:
                     a = d.attach(a, name, src)
                     attached = src
                 elif op == "type":
-                    if not a or (turn and not attached):
-                        # Only a plain text follow-up may use the small, newly acquired selector.
-                        if (
-                            turn
-                            and turn["kind"] == "text"
-                            and not attached
-                            and not p.get("agent")
-                            and callable(getattr(d, "next_composer", None))
-                        ):
-                            a = d.next_composer()
-                        else:
-                            a = d.page()
-                    prompt = args[0]
-                    a = d.fill(a, prompt, attached)
+                    # The validator requires adjacent type/submit. One object owns
+                    # the draft and the corresponding observation across both timings.
+                    kind = p["steps"][i + 1][1]
+                    message = Message(
+                        text=args[0],
+                        expect=kind,
+                        target=p.get("expect") if kind == "state" else None,
+                        screen=bool(
+                            p.get("screen") == "reply"
+                            and kind == "text"
+                            and len(j["turns"]) + 1 == p["turns"]
+                        ),
+                    )
+                    exchange = Exchange(d, message)
+                    exchange.prepare(
+                        a,
+                        previous_kind=turn["kind"] if turn else None,
+                        attachment=attached,
+                        allow_fast_read=not p.get("agent"),
+                    )
                     if attached is not None and hasattr(d, "selected_at"):
                         j["attachment"] = dict(
                             after_pick=round(clock() - d.selected_at, 3),
                             loading_after_input=getattr(d, "upload_tail", 0),
                         )
                 elif op == "submit":
-                    kind = args[0]
-                    turn = dict(
-                        prompt=prompt,
-                        kind=kind,
-                        has_image=attached is not None,
-                        send_at=round(t - start, 3),
-                    )
+                    if args[0] != exchange.message.expect:
+                        raise ValueError("草稿与观察类型不一致，未发送。")
+                    kind = exchange.message.expect
+                    turn = exchange.receipt
+                    if kind == "text" and turn["has_image"]:
+                        turn["attachment_sha256"] = attachment_sha256
+                    turn["send_at"] = round(t - start, 3)
                     if p.get("context_image") and j["turns"]:
                         turn["source_turn"] = 1
                         turn["source_sha256"] = j["turns"][0]["preview_sha256"]
                     j["turns"].append(turn)
-                    if kind == "state":
-                        data, elapsed = d.send_state(a, prompt, p["expect"])
-                        turn["foreground"] = data
-                        a = out = cost = None
-                    else:
-                        proof_required = (
-                            p.get("screen") == "reply" and kind == "text" and len(j["turns"]) == p["turns"]
-                        )
-                        upcoming = getattr(session, "next_ranking", None)
-                        if (
-                            upcoming is not None
-                            and kind == "text"
-                            and not upcoming.offered
-                            and d.link
-                            and getattr(d, "fast_observe", False)
-                            and not attached
-                            and (not getattr(d, "experience", None) or d.experience.snapshot()["enabled"])
-                        ):
-                            d.lookahead = upcoming
-                        if (
-                            upcoming is not None
-                            and not proof_required
-                            and d.link
-                            and kind == "text"
-                            and not attached
-                            and len(j["turns"]) == p["turns"]
-                            and getattr(d, "fast_observe", False)
-                            and isinstance(d, Driver)
-                            and not getattr(d, "agent", None)
-                            and not j.get("conversation")
-                            and (not getattr(d, "experience", None) or d.experience.snapshot()["enabled"])
-                        ):
-                            session.toolbar = d.next_toolbar = toolbar.Transfer(upcoming)
-                        if (
-                            session is not None
-                            and retain
-                            and kind == "text"
-                            and not attached
-                            and len(j["turns"]) == p["turns"]
-                            and upcoming is None
-                            and isinstance(d, Driver)
-                            and editor.permitted(d)
-                            and not any(p.get(k) for k in ("scope", "agent", "uses_image", "context_image"))
-                            and not any(j.get(k) for k in ("conversation", "demonstration", "auto_import"))
-                        ):
-                            d.next_field = editor.Transfer()
-                        if proof_required:
-                            d.screen_reply = True
-                            d.screen_proof = None
-                        try:
-                            a, out, elapsed, cost = d.send(a, prompt, kind)
-                        finally:
-                            if kind == "text" and isinstance(getattr(d, "reply_evidence", None), dict):
-                                turn["reply_evidence"] = d.reply_evidence
-                        scroll = turn.get("reply_evidence", {}).get("scroll_seconds", 0)
-                        if scroll:
-                            scroll = max(0, min(scroll, elapsed - getattr(d, "last_click", 0)))
-                            add("回看核验", scroll)
-                            add("操作", scroll)
-                            elapsed -= scroll
-                        if proof_required:
-                            proof = getattr(d, "screen_proof", None) or {}
-                            turn["screen_proof"] = proof
-                            spent = proof.get("ms", 0) / 1000
-                            add("屏幕复核", spent)
-                            add("操作", spent)
-                            log(screenreader.verify_reply(proof, out)["reason"])
-                    turn["observed"] = True
+                    if kind != "state":
+                        prepare_handoff(d, session, p, j, retain, exchange.message, turn["has_image"])
+                    result = exchange.submit()
+                    a, out, elapsed, cost = result.page, result.value, result.seconds, result.cost
+                    scroll = turn.get("reply_evidence", {}).get("scroll_seconds", 0)
+                    if scroll:
+                        scroll = max(0, min(scroll, elapsed - result.click))
+                        add("回看核验", scroll)
+                        add("操作", scroll)
+                        elapsed -= scroll
+                    if exchange.message.screen:
+                        proof = turn["screen_proof"]
+                        spent = proof.get("ms", 0) / 1000
+                        add("屏幕复核", spent)
+                        add("操作", spent)
+                        log(screenreader.verify_reply(proof, out)["reason"])
                     bank = getattr(d, "experience", None)
                     if bank and kind != "state":
                         bank.record(kind, elapsed)
-                    turn.update(wait=round(elapsed, 3), click=round(getattr(d, "last_click", 0), 3))
+                    turn.update(wait=round(elapsed, 3), click=round(result.click, 3))
                     if cost:
                         turn["cost"] = cost
                         j["cost"] = " · ".join(x["cost"] for x in j["turns"] if x.get("cost"))
@@ -831,6 +950,30 @@ class Runner:
                         != "pass"
                     ):
                         v = screenreader.verify_reply(turn.get("screen_proof"), turn["answer"])
+                    elif (
+                        turn["kind"] == "text"
+                        and mode == "semantic"
+                        and turn["has_image"]
+                        and j.get("visual_requested")
+                        and self.shared_model
+                        and not self.vision
+                        and self.judge_fn in (self.assess, cloud.judge)
+                    ):
+                        vision = self.image_api()
+                        j["vision_model"] = vision["model"]
+                        try:
+                            v = usage.call(
+                                "vision",
+                                recheck.question_check,
+                                f,
+                                turn["prompt"] if len(j["turns"]) < p["turns"] else j["task"],
+                                j["turns"][:-1],
+                                cloud.assessment_turn(j["task"], turn, j["checks"]),
+                                criterion,
+                                vision,
+                            )
+                        except (RuntimeError, ValueError, OSError) as ex:
+                            v = recheck.unsure(str(ex))
                     elif turn["kind"] == "text":
                         try:
                             v = usage.call(
@@ -925,11 +1068,15 @@ class Runner:
                         restored = foreground.return_check(j["task"], recovery)
                         if restored:
                             j["checks"].append(restored)
-                    # A required prior check must pass before a cross-app handoff.
-                    if v["status"] == "fail" or (
-                        v["status"] != "pass"
-                        and (v.get("mode") in ("generated", *navigator.OPS) or p.get("scope") == "state")
-                    ):
+                    remaining = p["steps"][i + 1 :]
+                    decision = supervision.after_check(v, remaining)
+                    trace["decision"] = decision
+                    if decision == "stop":
+                        j["halt"] = dict(
+                            after=i + 1,
+                            status=v["status"],
+                            remaining_sends=sum(s[0] == "submit" for s in remaining),
+                        )
                         break
             check()
             if j.get("parallel_grade"):

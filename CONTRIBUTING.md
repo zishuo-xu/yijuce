@@ -39,6 +39,7 @@ uv run --frozen python -m unittest discover -s tests -v
 node --check app.js
 node --check batch.js
 node --check recording.js
+node --check workbench.js
 uv run --frozen python tools/build_demo.py
 ruff check *.py tests/*.py tools/*.py
 ruff format --check *.py tests/*.py tools/*.py
@@ -47,6 +48,8 @@ ruff format --check *.py tests/*.py tools/*.py
 examples/demo.html 由 tools/build_demo.py 和 tools/demo.template.html 生成，仅使用本地判据和合成样例。图像质量测试使用合成色块，模型测试使用本地模拟服务。测试不需要商业 API。报告和样图不属于源码。分享打包时请使用文件白名单，检查压缩包，不要直接压缩本机工作目录。
 
 `localvision.py` 负责可选的本机视觉推理生命周期。测试不需要安装真实模型。涉及此模块的改动须覆盖本机认证、加载未完成、主动释放和不切换外部渠道的行为。
+
+`connection.probe` 只在显式测试连接时调用，使用合成色卡。模型切换必须同时覆盖候选配置不落地、凭据隔离和失效预览。`interaction.Exchange` 持有一次提交的状态，遇到不确定的观察时不能重新使用同一条输入。
 
 ## 扩展验收能力
 

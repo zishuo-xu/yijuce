@@ -797,12 +797,6 @@ dialog input[type="checkbox"] {
   display: none;
 }
 
-.demoLink {
-  color: #006953;
-  font-weight: 540;
-  font-size: 13px;
-  text-underline-offset: 3px;
-}
 .prepLine,
 .btabs,
 .btitle,

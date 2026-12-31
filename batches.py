@@ -437,7 +437,7 @@ class BatchQueue:
             for i, (c, p) in enumerate(zip(spec["cases"], preview["plans"])):
                 if p.get("agent") and any(spec.get(k) for k in conversation.ACTIONS):
                     raise ValueError("智能体会话不能自动清除，未操作手机。")
-                if c.get("visual") and not self.runner.vision:
+                if c.get("visual") and not self.runner.image_ready():
                     raise ValueError("尚未配置视觉验收服务。")
                 req = cases.as_run(c, dict(execute=True, request_id="batch-" + uid + "-" + str(i + 1)))
                 req.update({k: True for k in conversation.ACTIONS if spec.get(k)})

@@ -109,7 +109,7 @@ async function api(path, body, blob = false) {
   const r = await fetch("/v1/" + path, opts);
   if (!r.ok) {
     const err = await r.json().catch(() => ({}));
-    throw Error(err.error || "请求失败，请检查本地服务。");
+    throw Object.assign(Error(err.error || "请求失败，请检查本地服务。"), { http: r.status });
   }
   return blob ? r.blob() : r.json();
 }
@@ -146,7 +146,10 @@ function busy() {
   const needsSample = needsDemoPhoto(loadedDemo) && !$("sample").value;
   $("run").disabled =
     busyNow ||
+    !!pendingReceipt ||
+    previewStale ||
     !connected ||
+    state.text_configured !== true ||
     planning ||
     !!loadedDemo?.uncertain?.length ||
     needsSample ||
@@ -157,7 +160,7 @@ function busy() {
       ? "录屏有待确认的步骤"
       : "⌘ Enter";
   $("study").disabled = busyNow || planning;
-  $("preview").disabled = busyNow || planning || !$("task").value.trim();
+  $("preview").disabled = busyNow || planning || state.text_configured !== true || !$("task").value.trim();
   $("settings").disabled = busyNow || planning;
   hide("stop", !active);
   hide("run", !!active);
@@ -166,17 +169,19 @@ function busy() {
   $("visual").disabled = !state.vision || busyNow;
   $("unpin").disabled = busyNow;
   for (const b of document.querySelectorAll("[data-example]")) b.disabled = busyNow;
+  setupView();
 }
 async function device() {
   try {
     const d = await api("device");
     connected = d.connected;
-    txt("device", connected ? "手机已连接" : "等待连接");
+    txt("device", connected ? "手机已连接" : "手机未连接");
     $("device").title = d.reason || "USB 调试已连接";
     $("device").className = "badge dot " + (connected ? "pass" : "");
   } catch {
     connected = false;
     txt("device", "服务离线");
+    $("device").title = "本地服务已断开，请重新启动测试台。";
     $("device").className = "badge dot error";
   }
   busy();
@@ -196,8 +201,13 @@ async function mediaChanged() {
 function usageLine(usage) {
   if (!usage?.calls) return "";
   const values = Object.entries(usage.providers || {}).map(([id, row]) => {
-    const name = { "opencode-go": "OpenCode Go", typesafe: "TypeSafe", custom: "自定义模型", local: "本机" }[id] || "模型";
-    const words = [name + " " + row.calls + " 次", "输入 " + row.input_tokens + "，输出 " + row.output_tokens + " tokens"];
+    const name =
+      { "opencode-go": "OpenCode Go", typesafe: "TypeSafe", custom: "自定义模型", local: "本机" }[id] ||
+      "模型";
+    const words = [
+      name + " " + row.calls + " 次",
+      "输入 " + row.input_tokens + "，输出 " + row.output_tokens + " tokens",
+    ];
     if (row.unmetered) words.push(row.unmetered + " 次用量不全");
     if (row.list_usd != null) words.push("标价 $" + row.list_usd.toFixed(8));
     if (row.allowance != null) words.push("订阅额度 " + row.allowance.toFixed(8));
@@ -209,21 +219,40 @@ function usageLine(usage) {
   const jev = (usage.events || []).filter((e) => e.model?.startsWith("jev-"));
   if (jev.length) {
     const n = (tag) => jev.filter((e) => e.outcome === tag).length;
-    values.push("Jev " + jev.length + " 次，采纳 " + n("accepted") + "，交回文字模型 " + n("escalated"));
+    values.push("Jev " + jev.length + " 次，采纳 " + n("accepted") + "，交回模型 " + n("escalated"));
   }
   return values.join("　/　");
 }
 async function settings(name) {
+  const previous = state;
   state = await api("state");
+  if (
+    previous.planner &&
+    (previous.planner !== state.planner ||
+      previous.model_shared !== state.model_shared ||
+      previous.vision !== state.vision ||
+      previous.text_provider !== state.text_provider ||
+      previous.text_configured !== state.text_configured)
+  )
+    invalidatePreview();
   queueId = state.batch || null;
   active = queueId ? null : state.active;
   const hybrid = state.decision?.mode === "hybrid";
   const route = hybrid
-    ? "Jev 1.16 · " + (state.decision.provider === "typesafe" ? "TypeSafe" : "Go") +
+    ? "Jev 1.16 · " +
+      (state.decision.provider === "typesafe" ? "TypeSafe" : "Go") +
       (state.decision.scope === "route" ? " · 仅选路" : " · 选路与首判") +
       (state.decision.available ? "" : "（已停用）")
-    : "仅文字模型";
-  txt("model", state.planner + (hybrid ? " + " + route : ""));
+    : "单模型";
+  const modelNames = { "deepseek-v4.1-flash": "DeepSeek V4.1 Flash", "deepseek-v4-pro": "DeepSeek V4 Pro" };
+  txt(
+    "model",
+    state.text_configured
+      ? (modelNames[state.planner] || state.planner) + (hybrid ? " + Jev" : "")
+      : "配置模型",
+  );
+  $("settings").title = "模型与 API · " + (state.text_configured ? state.planner + " · " + route : "待配置");
+  txt("routeSummary", route);
   $("decisionMode").options[0].textContent = "保持当前配置 · " + route;
   txt("readerStatus", state.screen_reader ? "　· 本机识屏就绪" : "");
   $("screenExample").title = state.screen_reader
@@ -231,26 +260,18 @@ async function settings(name) {
     : "需先在测试台目录执行 python tools/build_reader.py，安装后刷新页面";
   txt("clipService", state.video ? " · " + state.video.host + " / " + state.video.model : " · 已关闭");
   $("clipOff").disabled = !state.video;
-  $("textMode").querySelector('[value="mlx"]').disabled = !state.local_vision_available;
-  $("textMode").options[0].textContent = "保持当前配置 · " + state.planner;
-  $("visionMode").options[0].textContent = "保持当前配置 · " + (state.vision || "已关闭");
-  hide("localVisionPanel", !state.local_vision_available && !state.local_vision_selected);
-  txt("toggleLocalVision", state.local_vision_selected ? "停用本机模型" : "选用本机模型");
-  $("toggleLocalVision").disabled = !!(state.vision && !state.local_vision_selected);
-  txt(
-    "localVisionNote",
-    state.vision && !state.local_vision_selected
-      ? "当前有自定义视觉服务，停用该服务后可再选择本机模型。"
-      : "独立开关，不改变文本模型。使用时仍需勾选视觉验收。图片仅在本机核对，每次完成后释放模型内存。",
-  );
+  const localOption = $("modelSelect").querySelector('[value="mlx"]');
+  localOption.hidden = localOption.disabled = !state.local_vision_available;
+  $("modelSelect").options[0].textContent = "当前 · " + (modelNames[state.planner] || state.planner);
+  $("modelSelect").options[0].hidden = $("modelSelect").options[0].disabled = !state.text_configured;
   txt(
     "visionInfo",
     state.vision
-      ? "视觉模型 · " + state.vision + "。复杂修图可能会调用两次。"
-      : state.local_vision_available
-        ? "本机视觉已安装。可在「模型与 API」中选用，再勾选视觉验收。"
-        : "未配置视觉模型时，可测常见图像变换，复杂图片语义会标为待复核。",
+      ? "勾选后会将图片发送给 " + state.vision + "。复杂修图可能调用两次。"
+      : "请在「模型与 API」中选择支持图片输入的模型。",
   );
+  $("reviewText").disabled = !state.text_configured;
+  if (!state.text_configured) $("reviewText").checked = false;
   if (!state.vision) $("visual").checked = false;
   $("reviewVision").disabled = !state.vision;
   if (!state.vision) $("reviewVision").checked = false;
@@ -338,13 +359,14 @@ function sensorLine(s) {
     s.scrolls ? "滚动复核长回复 " + s.scrolls + " 次" : "",
     s.shared_reads ? "复用新鲜页面 " + s.shared_reads + " 次" : "",
     s.screens ? "本机识屏 " + s.screens + " 次 / " + sec(s.screen_ms) : "",
-  ].filter(Boolean).join(" · ");
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 function showNavigation(job) {
   const host = $("navEvidence");
   host.replaceChildren();
-  if (job.sensing)
-    host.append(el("p", "navHint", sensorLine(job.sensing)));
+  if (job.sensing) host.append(el("p", "navHint", sensorLine(job.sensing)));
   if (job.entry_recovery?.length)
     host.append(el("p", "navHint", "已从其他页面返回对话 · " + job.entry_recovery.length + " 步"));
   for (const r of job.navigation || []) {
@@ -361,7 +383,13 @@ function showNavigation(job) {
       const row = el("li");
       row.append(
         el("b", "", event.control),
-        el("small", "", event.via + (event.label_source ? " · " + event.label_source : "") + (event.op === "unchanged" ? " · 未确认换页" : "")),
+        el(
+          "small",
+          "",
+          event.via +
+            (event.label_source ? " · " + event.label_source : "") +
+            (event.op === "unchanged" ? " · 未确认换页" : ""),
+        ),
       );
       if (event.options?.length > 1) row.append(el("span", "", "当时可选　" + event.options.join(" / ")));
       if (event.present?.length > 0 && event.present.length < r.aim.length)
@@ -378,7 +406,16 @@ function showNavigation(job) {
           "+" +
             (item.ms / 1000).toFixed(2) +
             " s　" +
-            item.hits.map((h) => h.label + "（" + h.source + (h.screen && h.source !== "本机视觉" ? "＋本机视觉" : "") + "）").join(" · "),
+            item.hits
+              .map(
+                (h) =>
+                  h.label +
+                  "（" +
+                  h.source +
+                  (h.screen && h.source !== "本机视觉" ? "＋本机视觉" : "") +
+                  "）",
+              )
+              .join(" · "),
         ),
       );
     section.append(
@@ -406,26 +443,35 @@ function describeTurn(j) {
         box.append(el("p", "navHint", "问题已滚出视口，已核对同一张回复卡的连续观测。"));
       if (t.screen_proof)
         box.append(
-          el("p", t.screen_proof.status === "pass" ? "navReturn" : "warning", t.screen_proof.reason || "本轮识屏待复核。"),
+          el(
+            "p",
+            t.screen_proof.status === "pass" ? "navReturn" : "warning",
+            t.screen_proof.reason || "本轮识屏待复核。",
+          ),
         );
     }
   }
 }
 async function show(j) {
   const v = ++view;
-  const isNew = current?.id !== j.id;
+  const isNew = current?.id !== j.id || (current?.status === "running" && j.status !== "running");
   current = j;
   hide("revisit", j.status === "running");
   if (isNew) {
     $("revisit").open = false;
-    $("reviewText").checked = $("reviewVision").checked = false;
+    $("reviewText").checked = !!(
+      state.text_configured && j.plan?.steps?.some(([op, mode]) => op === "verify" && mode === "semantic")
+    );
+    $("reviewVision").checked = false;
     txt("reviewOut", "");
     txt("refHint", "");
     $("reference").value = "";
   }
   const base = "runs/" + j.id + "/";
   const running = j.status === "running";
+  hide("result", false);
   hide("empty");
+  hide("realHeading", false);
   hide("content", false);
   badge($("status"), j.status);
   txt("heading", running ? "当前任务" : "测试结果");
@@ -438,6 +484,11 @@ async function show(j) {
   );
   txt("verdict", j.reason || j.events.at(-1) || "开始准备");
   $("verdict").className = "verdict " + j.status;
+  const outcome = j.outcome;
+  hide("outcomeHint", !outcome?.detail || running);
+  txt("outcomeText", outcome?.detail ? outcome.label + " · " + outcome.detail : "");
+  hide("inspectRun", j.status !== "review" || !j.plan);
+
   hide("download", running);
   hide("meter", !running);
   $("meter").replaceChildren();
@@ -449,7 +500,7 @@ async function show(j) {
   hide("keep", running);
   $("log").open = running;
   showPlan($("planlog"), j.plan);
-  const parts = [...j.events, j.note, j.vision_model ? "视觉验收模型 " + j.vision_model : ""];
+  const parts = [...j.events, j.note, j.vision_model ? "图片验收使用 " + j.vision_model : ""];
   if (j.connection)
     parts.push(
       "任务规划 " +
@@ -473,7 +524,11 @@ async function show(j) {
       ),
     );
   if (j.checks?.length) parts.push(...j.checks.filter((c) => c.quote).map((c) => "判定引用　" + c.quote));
-  if (j.turns?.length === 2 && j.turns[1]?.image_proof?.source_rechecked && j.turns.every((t) => t.has_image === false))
+  if (
+    j.turns?.length === 2 &&
+    j.turns[1]?.image_proof?.source_rechecked &&
+    j.turns.every((t) => t.has_image === false)
+  )
     parts.push("普通对话接续　首图已核对，第二轮直接发送文字，两轮均未附图。");
   if (j.lineage?.reason) parts.push("前后图关联　" + j.lineage.reason);
   if (j.metrics) parts.push("指标基于对话预览，不代表导出原图的像素质量。");
@@ -541,6 +596,8 @@ function describeInputs(inputs) {
   return inputs.map((v, i) => (inputs.length > 1 ? "第 " + (i + 1) + " 轮　" + v : v)).join("\n");
 }
 function lockInputs(inputs, demo = null) {
+  previewTicket = null;
+  previewStale = false;
   loadedDemo = demo;
   $("linkedRecording").replaceChildren();
   if (demo) $("linkedRecording").append(demoDetails(demo));
@@ -605,7 +662,7 @@ async function loadCase(c) {
   $("task").focus();
   $("task").scrollIntoView({ block: "center", behavior: "smooth" });
   busy();
-  if (c.visual && !state.vision) throw Error("此用例需要视觉模型，请先通过模型与 API 配置。");
+  if (c.visual && !state.vision) throw Error("此用例需要支持图片输入的模型，请先通过模型与 API 配置。");
 }
 function saveDialog(data, suggestions = null) {
   saving = data;
@@ -626,10 +683,11 @@ async function list(pick = false) {
   $("historyTab").setAttribute("aria-pressed", String(tab === "history"));
   $("caseTab").setAttribute("aria-pressed", String(showCases));
   hide("caseTools", !showCases);
-  const rows = await api(tab === "batches" ? "batches" : showCases ? "cases" : "runs");
+  const rows = await api(tab === "batches" ? "batches" : showCases ? "cases" : "runs/recent");
   if (rev !== goalTab) return;
   if (tab === "batches") {
     renderBatchList($("list"), rows);
+    listChanged();
     return;
   }
   const box = $("list");
@@ -689,10 +747,12 @@ async function list(pick = false) {
       pill,
     );
     row.append(el("span", "clamp", j.task), line);
-    bind(row, () => show(j));
+    bind(row, () => loadReport(j.id));
     box.append(row);
   }
-  if (pick && rows.length && !showCases) await show(rows[0]);
+  listChanged();
+  if (pick && rows.length && !showCases && !new URLSearchParams(location.search).has("run"))
+    await loadReport(rows[0].id);
 }
 async function follow(id) {
   clearTimeout(timer);
@@ -711,8 +771,11 @@ async function follow(id) {
   timer = setTimeout(() => follow(id), 600);
 }
 async function launch(c) {
+  if (pendingReceipt) throw Error("上次请求尚未确认，请先查找运行记录。");
+  if (!c?.id && previewStale) throw Error("请重新预览。");
   if (!connected || active || queueId || queueBusy || starting || planning)
     throw Error("请确认手机已连接且没有其他任务。");
+  if (!state.text_configured) throw Error("请先在「模型与 API」中配置模型。");
   if (c?.id) await loadCase(c);
   if (needsDemoPhoto(loadedDemo) && !$("sample").value)
     throw Error("已载入用例。请明确选择专用样图后再运行。");
@@ -724,14 +787,19 @@ async function launch(c) {
     const session = confirmPrep($("resetCtx").checked, $("eraseChat").checked, 1);
     if (!session) return;
     const options = { execute: true, request_id: crypto.randomUUID(), ...session };
-    const r = c?.id
-      ? await api("cases/" + c.id + "/run", options)
-      : await api("runs", { ...fromEditor(), ...options });
+    const path = c?.id ? "cases/" + c.id + "/run" : "runs";
+    const body = c?.id
+      ? options
+      : { ...fromEditor(), ...options, ...(previewTicket ? { plan_id: previewTicket } : {}) };
+    const r = await startOnce(path, body);
+    if (!r) return;
     active = r.id;
+    previewTicket = null;
+    hide("plan");
     $("eraseChat").checked = false;
     updatePrep();
     tab = "history";
-    await list();
+    await list().catch((e) => toast(e.message));
     await follow(active);
   } finally {
     starting = false;
@@ -750,20 +818,7 @@ bind("refresh", () => list(true));
 bind("settings", () => {
   openModels();
 });
-bind("close", () => $("dialog").close());
-bind("toggleLocalVision", async () => {
-  const enabled = !state.local_vision_selected;
-  $("toggleLocalVision").disabled = true;
-  try {
-    await api("config/local-vision", { enabled });
-    await settings();
-    $("dialog").close();
-    toast(enabled ? "已选用本机视觉模型。单条、批量或复验时可勾选视觉验收。" : "本机视觉模型已停用。");
-  } catch (e) {
-    txt("configMsg", e.message);
-    $("toggleLocalVision").disabled = false;
-  }
-});
+bind("close", () => closeModels());
 bind("media", () => mediaOpen($("mediaPanel").hidden));
 bind("upload", () => $("file").click());
 $("file").onchange = async () => {
@@ -782,12 +837,7 @@ $("file").onchange = async () => {
 };
 $("sample").onchange = () => mediaChanged().catch((e) => toast(e.message));
 for (const b of document.querySelectorAll("[data-example]"))
-  bind(b, () => {
-    $("task").value = examples[b.dataset.example];
-    lockInputs(null);
-    $("task").focus();
-    busy();
-  });
+  bind(b, () => chooseExample(Number(b.dataset.example)));
 bind("unpin", () => {
   lockInputs(null);
   busy();
@@ -806,18 +856,23 @@ $("task").onkeydown = (e) => {
 bind("preview", async () => {
   const { task, inputs, demonstration } = fromEditor();
   planning = true;
+  previewStale = previewStale || !!previewTicket;
+  previewTicket = null;
   busy();
   hide("plan", false);
   txt("plan", "正在解析测试目标…");
   try {
-    const { plan: p, model_usage } = await api("plan/usage", { task, inputs, demonstration });
-    if ($("task").value.trim() === task && (inputs || null) === lockedInputs) {
-      showPlan($("plan"), p);
-      $("plan").append(el("small", "studioNote", usageLine(model_usage) || "本次预览没有新增模型请求。"));
-      if (p.uses_image) mediaOpen(true);
+    const description = await api("plan/usage", { task, inputs, demonstration });
+    if (
+      $("task").value.trim() === task &&
+      (inputs || null) === lockedInputs &&
+      (demonstration || null) === loadedDemo
+    ) {
+      renderPreview(description);
+      if (description.plan.uses_image) mediaOpen(true);
     }
   } catch (e) {
-    txt("plan", e.message);
+    if ($("task").value.trim() === task) txt("plan", e.message);
   } finally {
     planning = false;
     busy();
@@ -874,17 +929,32 @@ $("casefile").onchange = async () => {
   }
 };
 txt("local", "本地接口　" + location.origin + "/v1/runs");
-(async () => {
+async function startApp() {
   busy();
   await Promise.all([settings(), device(), list(true)]);
   if (queueId) followBatch(queueId);
   else if (active) follow(active);
   else await openWorkbenchLink();
+  if (pendingReceipt) await restoreRequest();
+  busy();
   setInterval(async () => {
     if (active || starting || queueId || queueBusy) return;
     await device();
     try {
       const s = await api("state");
+      if (
+        !starting &&
+        !planning &&
+        !queueBusy &&
+        !s.active &&
+        !s.batch &&
+        !document.querySelector("dialog[open]") &&
+        (s.planner !== state.planner ||
+          s.text_configured !== state.text_configured ||
+          s.vision !== state.vision ||
+          s.text_provider !== state.text_provider)
+      )
+        await settings();
       if (s.batch && !queueId && !active && !starting) {
         queueId = s.batch;
         busy();
@@ -898,4 +968,4 @@ txt("local", "本地接口　" + location.origin + "/v1/runs");
       }
     } catch {}
   }, 5500);
-})().catch((e) => toast(e.message));
+}

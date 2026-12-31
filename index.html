@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>一句测 · 真机测试台</title>
     <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" href="/workspace.css" />
   </head>
   <body>
     <svg class="icons" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -30,200 +31,414 @@
         <circle cx="9" cy="9" r="1.4" />
         <path d="M4 17l5-4 4 3 4-5 4 4" />
       </symbol>
-      <symbol id="i-run" viewBox="0 0 24 24"><path d="M6 4.6v14.8L19 12z" fill="currentColor" /></symbol>
+      <symbol id="i-run" viewBox="0 0 24 24">
+        <path d="M6 4.6v14.8L19 12z" fill="currentColor" />
+      </symbol>
       <symbol id="i-save" viewBox="0 0 24 24">
         <path d="M5 20.5v-16Q5 3 6.5 3h11Q19 3 19 4.5v16L12 16z" />
       </symbol>
       <symbol id="i-file" viewBox="0 0 24 24">
         <path d="M14 3H6Q4 3 4 5v14q0 2 2 2h12q2 0 2-2V9zm0 0v6h6M8 13h8M8 17h5" />
       </symbol>
-      <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 17v3h16v-3" /></symbol>
-      <symbol id="i-reload" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-1.5 6M20 4v7h-7" /></symbol>
+      <symbol id="i-down" viewBox="0 0 24 24">
+        <path d="M12 3v12m-5-5 5 5 5-5M4 17v3h16v-3" />
+      </symbol>
+      <symbol id="i-reload" viewBox="0 0 24 24">
+        <path d="M20 11a8 8 0 1 0-1.5 6M20 4v7h-7" />
+      </symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24">
+        <path d="M5 12h14M12 5v14" />
+      </symbol>
+      <symbol id="i-stack" viewBox="0 0 24 24">
+        <path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5" />
+      </symbol>
+      <symbol id="i-bars" viewBox="0 0 24 24">
+        <path d="M4 4v16h16M9 15v-5m5 5V5m5 10V9" />
+      </symbol>
+      <symbol id="i-help" viewBox="0 0 24 24">
+        <path d="M22 12A10 10 0 1 1 2 12a10 10 0 1 1 20 0ZM9 9a3 3 0 1 1 5 2.2c-1.6 1-2 1.5-2 2.8m0 3h.01" />
+      </symbol>
+      <symbol id="i-menu" viewBox="0 0 24 24">
+        <path d="M4 5h16M4 12h16M4 19h16" />
+      </symbol>
+      <symbol id="i-close" viewBox="0 0 24 24">
+        <path d="m6 6 12 12M18 6 6 18" />
+      </symbol>
+      <symbol id="i-chevron" viewBox="0 0 24 24">
+        <path d="m6 9 6 6 6-6" />
+      </symbol>
+      <symbol id="i-search" viewBox="0 0 24 24">
+        <path d="M17 10A7 7 0 1 1 3 10a7 7 0 1 1 14 0Zm-2 5 6 6" />
+      </symbol>
+      <symbol id="i-chat" viewBox="0 0 24 24">
+        <path d="M20 14a3 3 0 0 1-3 3H9l-5 4V6a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3zM8 8h8m-8 4h5" />
+      </symbol>
+      <symbol id="i-arrow" viewBox="0 0 24 24">
+        <path d="M4 12h16m-6-6 6 6-6 6" />
+      </symbol>
+      <symbol id="i-history" viewBox="0 0 24 24">
+        <path d="M3 4v6h6m-6 0a9 9 0 1 1 1 7M12 7v5l4 2" />
+      </symbol>
+      <symbol id="i-flask" viewBox="0 0 24 24">
+        <path d="M9 3h6m-5 0v6L4 19q-1 2 2 2h12q3 0 2-2L14 9V3M8 14h8" />
+      </symbol>
+      <symbol id="i-tick" viewBox="0 0 24 24">
+        <path d="m4 12 5 5L20 6" />
+      </symbol>
+      <symbol id="i-clock" viewBox="0 0 24 24">
+        <path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM12 7v5l3 2" />
+      </symbol>
+      <symbol id="i-right" viewBox="0 0 24 24">
+        <path d="m9 6 6 6-6 6" />
+      </symbol>
+      <symbol id="i-panel" viewBox="0 0 24 24">
+        <path d="M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm4 0v16" />
+      </symbol>
+      <symbol id="i-exit" viewBox="0 0 24 24">
+        <path d="M13 4h7v7m0-7L9 15m0-10H5a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-4" />
+      </symbol>
+      <symbol id="i-text" viewBox="0 0 24 24">
+        <path d="M3 5h12M9 3v2m3 0C11 12 8 14 3 16m3-8c1 3 3 5 6 6m0 7 5-12 5 12m-8-4h6" />
+      </symbol>
+      <symbol id="i-clockwise" viewBox="0 0 24 24">
+        <path d="M4 12a8 8 0 1 0 8-8H5m0 0 4-3M5 4l4 3" />
+      </symbol>
+      <symbol id="i-more" viewBox="0 0 24 24">
+        <path d="M5 12h.1M12 12h.1M19 12h.1" />
+      </symbol>
     </svg>
-    <header>
-      <nav class="wrap row">
+    <button class="drawerShade" id="shade" aria-label="收起侧栏" hidden></button>
+    <aside id="sidebar" aria-label="工具和测试记录">
+      <div class="sideBrand row">
         <div class="line">
           <span class="mark"
             ><svg><use href="#i-logo" /></svg></span
-          ><b class="brand">一句测</b><span class="brand-tag">真机测试台</span>
+          ><b class="brand">一句测</b>
         </div>
-        <div class="line">
-          <span id="device" class="badge dot">正在连接</span
-          ><button id="insights" class="subtle">本地学习</button
-          ><button id="settings" class="subtle">
-            <svg><use href="#i-config" /></svg>模型与 API
+        <button id="closeSidebar" class="icon mobileOnly" aria-label="关闭侧栏">
+          <svg><use href="#i-close" /></svg>
+        </button>
+      </div>
+      <nav class="shortcuts" aria-label="工作台">
+        <button id="newTest">
+          <svg><use href="#i-plus" /></svg>新建测试
+        </button>
+        <button id="openBatch">
+          <svg><use href="#i-stack" /></svg>批量测试
+        </button>
+        <button id="study">
+          <svg><use href="#i-video" /></svg>录屏学习
+        </button>
+        <button id="insights">
+          <svg><use href="#i-bars" /></svg>本地学习
+        </button>
+      </nav>
+      <section class="catalog" aria-label="记录与收藏">
+        <div class="row tabs" role="group" aria-label="切换列表">
+          <div class="line">
+            <button id="historyTab" aria-pressed="true">最近</button>
+            <button id="caseTab" aria-pressed="false">用例库</button>
+            <button id="batchTab" aria-pressed="false">批次</button>
+          </div>
+          <button class="icon" title="刷新列表" aria-label="刷新列表" id="refresh">
+            <svg><use href="#i-reload" /></svg>
           </button>
         </div>
-      </nav>
-    </header>
-    <main class="wrap">
-      <section class="composer card">
-        <div class="row">
-          <h1><label for="task">这次想测什么？</label></h1>
-          <span class="meta target"
-            ><svg><use href="#i-phone" /></svg>HarmonyOS <i>·</i> 小艺</span
-          >
+        <div class="searchLine" id="searchLine" hidden>
+          <svg><use href="#i-search" /></svg>
+          <input
+            type="search"
+            id="filterRecords"
+            aria-label="搜索当前列表"
+            placeholder="搜索记录"
+            autocomplete="off"
+            maxlength="160"
+          />
         </div>
-        <textarea
-          id="task"
-          rows="3"
-          maxlength="1200"
-          placeholder="例如，打开小艺，把「会议改到周五下午五点」翻译成英文，检查日期和时间是否准确。"
-        ></textarea>
-        <div class="examples line">
-          <span class="meta">试一试</span><button data-example="6">动态查找</button><button data-example="7" id="screenExample">屏幕核对</button
-          ><button data-example="0">翻译与核对</button><button data-example="1">图片编辑</button
-          ><button data-example="2">多轮追问</button><button data-example="3">界面检查</button
-          ><button data-example="4">打开应用</button><button data-example="8">生图后追问</button><button data-example="5">修图智能体</button>
+        <div id="list"></div>
+        <div id="nothingFound" hidden>没有匹配的记录</div>
+        <div id="caseTools" hidden>
+          <button id="importCase" class="link">导入 JSON 用例</button>
+          <input id="casefile" type="file" hidden accept=".json,application/json" />
         </div>
-        <div class="row bar">
-          <div class="line tools">
-            <button id="media" class="subtle" aria-expanded="false">
-              <svg><use href="#i-image" /></svg><span id="mediaLabel">测试图片</span>
-            </button>
-            <button id="study" class="subtle">
-              <svg><use href="#i-video" /></svg>录屏学习
-            </button>
-            <button id="saveCase" class="subtle">
-              <svg><use href="#i-save" /></svg>保存用例
-            </button>
-          </div>
-          <div class="line commands">
-            <button id="openBatch">批量测试</button><button id="preview">预览计划</button
-            ><button id="run" class="primary" title="⌘ Enter">
-              <svg><use href="#i-run" /></svg>运行测试</button
-            ><button hidden id="stop" class="danger">停止执行</button>
-          </div>
-        </div>
-        <div class="prepLine" id="prepBar">
-          <span>每条用例开始前</span><label><input type="checkbox" id="resetCtx" />清除上下文</label>
-          <label><input type="checkbox" id="eraseChat" />删除对话记录</label>
-          <small id="prepNote">默认沿用当前对话。多轮追问保持连续。</small>
-        </div>
-        <div id="batchBanner" hidden class="tray row">
-          <span id="queueText"></span>
-          <div class="line">
-            <button class="link" id="queueGo">查看批次</button
-            ><button class="danger" id="queueStop">停止批次</button>
-          </div>
-        </div>
-        <div id="fixedPanel" hidden class="tray">
-          <div class="row"><b>固定输入</b><button id="unpin" class="link">解除固定</button></div>
-          <div id="lockedText" class="fixed-text"></div>
-          <div id="linkedRecording"></div>
-          <small>复跑时会逐字核对输入。编辑上方目标会解除固定。</small>
-        </div>
-        <div id="mediaPanel" hidden class="tray">
-          <div class="line">
-            <img id="thumb" alt="已选样图" hidden /><select id="sample" aria-label="测试图片"></select
-            ><button id="upload">添加图片</button>
-            <input hidden id="file" type="file" accept="image/png,image/jpeg" />
-          </div>
-          <label><input type="checkbox" id="import" />图库中没有同名图片时，自动导入手机</label>
-          <label><input type="checkbox" id="visual" />将测试图片和结果预览交给指定视觉模型验收</label
-          ><small id="visionInfo"></small>
-        </div>
-        <div id="plan" hidden class="tray" aria-live="polite"></div>
       </section>
-      <div class="footnote row">
-        <span>按需附图。真机出图可能消耗积分，生图后追问会请求两次出图。</span><span><span id="model"></span><span id="readerStatus"></span></span>
+      <div class="sideBottom">
+        <button id="guide" class="subtle">
+          <svg><use href="#i-help" /></svg>快速上手
+        </button>
       </div>
-      <div class="workspace">
-        <section class="card catalog">
-          <div class="row tabs" role="group" aria-label="切换列表">
-            <div class="line">
-              <button id="historyTab" aria-pressed="true">运行记录</button
-              ><button id="caseTab" aria-pressed="false">用例库</button
-              ><button id="batchTab" aria-pressed="false">批次</button>
-            </div>
-            <button class="icon" title="刷新记录" aria-label="刷新记录" id="refresh">
-              <svg><use href="#i-reload" /></svg>
+    </aside>
+    <div id="desk">
+      <header class="row topbar">
+        <div class="line">
+          <button
+            id="openSidebar"
+            class="icon mobileOnly"
+            aria-label="打开侧栏"
+            aria-controls="sidebar"
+            aria-expanded="false"
+          >
+            <svg><use href="#i-menu" /></svg>
+          </button>
+          <strong class="mobileOnly">一句测</strong>
+          <span class="product">小艺<span class="slash">/</span> HarmonyOS</span>
+        </div>
+        <div class="line toolsTop">
+          <button id="connect" class="subtle" aria-haspopup="dialog" title="查看手机连接">
+            <svg><use href="#i-phone" /></svg><span id="device" class="badge dot">正在连接</span>
+          </button>
+          <button
+            id="settings"
+            class="subtle"
+            aria-label="模型与 API"
+            aria-haspopup="dialog"
+            title="模型与 API"
+          >
+            <svg><use href="#i-config" /></svg><span id="model">模型与 API</span
+            ><svg class="tiny"><use href="#i-chevron" /></svg>
+          </button>
+        </div>
+      </header>
+      <main class="work">
+        <div class="row taskTitle">
+          <h1><label for="task">这次想测什么？</label></h1>
+          <button class="subtle" id="restartDraft" hidden>
+            <svg><use href="#i-clockwise" /></svg>恢复上次输入
+          </button>
+        </div>
+        <section class="composer card" aria-label="编写目标">
+          <textarea
+            id="task"
+            rows="3"
+            maxlength="1200"
+            aria-describedby="actionHint"
+            placeholder="例如，让小艺把「会议改到周五下午三点」翻译成英文，检查星期和时间有没有译对。"
+          ></textarea>
+          <div class="examples line" id="prompts">
+            <button data-example="0">
+              <svg><use href="#i-text" /></svg>翻译核对
+            </button>
+            <button data-example="2">
+              <svg><use href="#i-chat" /></svg>多轮追问
+            </button>
+            <button data-example="8">
+              <svg><use href="#i-image" /></svg>生图后修图
+            </button>
+            <button id="expandExamples" aria-expanded="false" aria-controls="morePrompts">
+              更多<svg class="tiny"><use href="#i-chevron" /></svg>
             </button>
           </div>
-          <div id="list"></div>
-          <div id="caseTools" hidden>
-            <button id="importCase" class="link">导入 JSON 用例</button
-            ><input id="casefile" type="file" hidden accept=".json,application/json" />
+          <div id="morePrompts" class="examples line" hidden>
+            <button data-example="6">动态查找</button
+            ><button data-example="7" id="screenExample">屏幕核对</button>
+            <button data-example="1">选图编辑</button><button data-example="3">界面检查</button>
+            <button data-example="4">打开应用</button><button data-example="5">修图智能体</button>
           </div>
-        </section>
-        <section class="card result" id="result">
-          <div class="row">
-            <div class="line">
-              <h2 id="heading">测试结果</h2>
-              <span class="badge" id="status" aria-live="polite" hidden></span>
-            </div>
-            <button id="download" class="link" hidden>
-              <svg><use href="#i-down" /></svg>下载报告
-            </button>
-          </div>
-          <div id="empty" class="empty">
-            <svg><use href="#i-file" /></svg>
-            <h3>在这里查看验收结果</h3>
-            <p>输入目标后可先预览计划，预览不会操作手机。</p>
-            <a class="demoLink" href="/demo.html" target="_blank" rel="noopener">无需手机，先体验验收</a>
-          </div>
-          <div id="content" hidden>
-            <p class="title" id="title"></p>
-            <div class="meta" id="meta"></div>
-            <div id="meter" class="meter" hidden></div>
-            <div id="verdict" class="verdict" aria-live="polite"></div>
-            <div id="navEvidence"></div>
-            <div id="dialogue"></div>
-            <div id="observedWindow"></div>
-            <div id="sourceDemo"></div>
-            <div class="pair" id="pair" hidden>
-              <figure id="beforeFigure">
-                <img id="before" alt="输入样图" />
-                <figcaption>输入样图</figcaption>
-              </figure>
-              <figure id="afterFigure">
-                <img id="after" alt="小艺返回预览" />
-                <figcaption>小艺返回预览</figcaption>
-              </figure>
-            </div>
-            <div class="stats" id="stats" hidden></div>
-            <div class="timing" id="timing"></div>
-            <details id="log">
-              <summary>执行记录与验收依据</summary>
-              <div id="planlog"></div>
-              <pre id="events"></pre>
-            </details>
-            <details id="revisit">
-              <summary>复验与独立标注</summary>
-              <p class="meta">只读取保存的证据。选择模型后会将相应材料发往已配置的接口。首次结论保持原样。</p>
-              <div class="prepLine">
-                <label><input id="reviewText" type="checkbox" />调用文本模型</label
-                ><label><input id="reviewVision" type="checkbox" />复杂修图用视觉模型</label
-                ><button id="reviewRun">重新验收</button>
-              </div>
-              <div id="reviewOut" class="meta" role="status"></div>
-              <div class="line refs">
-                <select id="reference" aria-label="独立复核结论">
-                  <option value="">未标注</option>
-                  <option value="pass">实际符合要求</option>
-                  <option value="fail">实际不符合</option>
-                  <option value="uncertain">无法判断</option>
-                  <option value="excluded">不计入统计</option></select
-                ><button id="setReference">保存复核结论</button><small id="refHint"></small>
-              </div>
-            </details>
-            <div class="line recall">
-              <button id="reuse" class="subtle">载入任务</button
-              ><button id="keep" class="subtle">
-                <svg><use href="#i-save" /></svg>存为用例
+          <div class="row bar">
+            <div class="line tools">
+              <button id="media" class="subtle" aria-expanded="false" aria-controls="mediaPanel">
+                <svg><use href="#i-image" /></svg><span id="mediaLabel">测试图片</span>
+              </button>
+              <button
+                id="prepToggle"
+                class="subtle"
+                aria-expanded="false"
+                aria-controls="prepBar"
+                title="对话设置"
+              >
+                <svg><use href="#i-chat" /></svg><span id="prepChoice">沿用对话</span
+                ><svg class="tiny"><use href="#i-chevron" /></svg>
+              </button>
+              <button id="saveCase" class="subtle" title="保存用例" aria-label="保存用例">
+                <svg><use href="#i-save" /></svg><span>保存用例</span>
               </button>
             </div>
+            <div class="line commands">
+              <button id="preview" title="调用模型生成步骤，不操作手机">预览计划</button>
+              <button id="run" class="primary" title="⌘ Enter" aria-keyshortcuts="Meta+Enter Control+Enter">
+                <svg><use href="#i-run" /></svg><span id="runLabel">运行测试</span>
+              </button>
+              <button hidden id="stop" class="danger">停止执行</button>
+            </div>
           </div>
+          <div class="prepLine tray" id="prepBar" hidden>
+            <span>每条测试开始前</span><label><input type="checkbox" id="resetCtx" />清除上下文</label>
+            <label><input type="checkbox" id="eraseChat" />删除对话记录</label>
+            <small id="prepNote">默认沿用当前对话。多轮追问保持连续。</small>
+          </div>
+          <div id="batchBanner" hidden class="tray row">
+            <span id="queueText"></span>
+            <div class="line">
+              <button class="link" id="queueGo">查看批次</button
+              ><button class="danger" id="queueStop">停止批次</button>
+            </div>
+          </div>
+          <div id="fixedPanel" hidden class="tray">
+            <div class="row"><b>固定输入</b><button id="unpin" class="link">解除固定</button></div>
+            <div id="lockedText" class="fixed-text"></div>
+            <div id="linkedRecording"></div>
+            <small>复跑时会逐字核对输入。编辑上方目标会解除固定。</small>
+          </div>
+          <div id="mediaPanel" hidden class="tray">
+            <div class="line">
+              <img id="thumb" alt="已选样图" hidden /><select id="sample" aria-label="测试图片"></select
+              ><button id="upload">添加图片</button>
+              <input hidden id="file" type="file" accept="image/png,image/jpeg" />
+            </div>
+            <label><input type="checkbox" id="import" />图库中没有同名图片时，自动导入手机</label>
+            <label><input type="checkbox" id="visual" />允许模型查看测试图片和结果预览</label
+            ><small id="visionInfo"></small>
+          </div>
+          <div id="plan" hidden class="tray" aria-live="polite"></div>
         </section>
+
+        <div class="row underBar">
+          <span id="actionHint" role="status"></span>
+          <span id="shortcut" hidden><kbd>⌘</kbd><kbd>↵</kbd> 运行</span>
+          <button id="setupAction" class="link" hidden>
+            <span id="setupLabel">查看步骤</span><svg><use href="#i-arrow" /></svg>
+          </button>
+        </div>
+        <div class="receiptHint" id="receiptHint" role="status" hidden>
+          <b>还没确认是否已启动</b>
+          <p>请求可能已经到达。这里只查询运行记录，不会再次发送。</p>
+          <div class="line">
+            <button id="checkReceipt">查找本次记录</button>
+            <button class="link" id="forgetReceipt">已核对手机，关闭提醒</button>
+          </div>
+        </div>
+        <div id="deviceDetails" hidden><span id="readerStatus"></span></div>
+        <div class="workspace">
+          <section class="card result" id="result" hidden>
+            <div class="row" id="realHeading" hidden>
+              <div class="line">
+                <h2 id="heading">测试结果</h2>
+                <span class="badge" id="status" aria-live="polite" hidden></span>
+              </div>
+              <button id="download" class="link" hidden>
+                <svg><use href="#i-down" /></svg>下载报告
+              </button>
+            </div>
+
+            <div id="empty">
+              <div class="row firstTitle">
+                <h2>首次使用</h2>
+              </div>
+              <div class="firstStep">
+                <span class="stepStamp" id="phoneStamp">1</span>
+                <div>
+                  <b>连接测试手机</b>
+                  <p id="phoneStep" class="meta">开启 USB 调试，用数据线连接 Mac 并授权。</p>
+                </div>
+                <button class="subtle" id="guidePhone">连接方法</button>
+              </div>
+              <div class="firstStep">
+                <span class="stepStamp" id="modelStamp">2</span>
+                <div>
+                  <b>选择多模态模型</b>
+                  <p id="modelStep" class="meta">点「测试连接」核对任务规划和识图能力。</p>
+                </div>
+                <button class="subtle" id="guideModel">配置模型</button>
+              </div>
+            </div>
+            <div id="content" hidden>
+              <p class="title" id="title"></p>
+              <div class="meta" id="meta"></div>
+              <div id="meter" class="meter" hidden></div>
+              <div id="verdict" class="verdict" aria-live="polite"></div>
+              <div id="outcomeHint" class="outcomeHint" hidden>
+                <span id="outcomeText"></span>
+                <button class="link" id="inspectRun">查看复验选项</button>
+              </div>
+              <div id="navEvidence"></div>
+              <div id="dialogue"></div>
+              <div id="observedWindow"></div>
+              <div id="sourceDemo"></div>
+              <div class="pair" id="pair" hidden>
+                <figure id="beforeFigure">
+                  <img id="before" alt="输入样图" />
+                  <figcaption>输入样图</figcaption>
+                </figure>
+                <figure id="afterFigure">
+                  <img id="after" alt="小艺返回预览" />
+                  <figcaption>小艺返回预览</figcaption>
+                </figure>
+              </div>
+              <div class="stats" id="stats" hidden></div>
+              <div class="timing" id="timing"></div>
+              <details id="log">
+                <summary>执行记录与验收依据</summary>
+                <div id="planlog"></div>
+                <pre id="events"></pre>
+              </details>
+              <details id="revisit">
+                <summary>复验与独立标注</summary>
+                <p class="meta">
+                  只读取保存的证据。选择模型后会将相应材料发往已配置的接口。首次结论保持原样。
+                </p>
+                <div class="prepLine">
+                  <label><input id="reviewText" type="checkbox" />用模型核对回复</label
+                  ><label><input id="reviewVision" type="checkbox" />允许模型查看测试图片</label
+                  ><button id="reviewRun">重新验收</button>
+                </div>
+                <div id="reviewOut" class="meta" role="status"></div>
+                <div class="line refs">
+                  <select id="reference" aria-label="独立复核结论">
+                    <option value="">未标注</option>
+                    <option value="pass">实际符合要求</option>
+                    <option value="fail">实际不符合</option>
+                    <option value="uncertain">无法判断</option>
+                    <option value="excluded">不计入统计</option></select
+                  ><button id="setReference">保存复核结论</button><small id="refHint"></small>
+                </div>
+              </details>
+              <div class="line recall">
+                <button id="reuse" class="subtle">载入任务</button
+                ><button id="keep" class="subtle">
+                  <svg><use href="#i-save" /></svg>存为用例
+                </button>
+              </div>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+    <dialog id="howto" aria-labelledby="howTitle">
+      <div class="row">
+        <h2 id="howTitle">准备真机测试</h2>
+        <button class="icon" id="howClose" aria-label="关闭指南">
+          <svg><use href="#i-close" /></svg>
+        </button>
       </div>
-      <footer class="row">
-        <span
-          >一句测 · 本地工作台　<a class="demoLink" href="/demo.html" target="_blank" rel="noopener"
-            >离线体验</a
-          ></span
-        ><span>仅监听 127.0.0.1</span>
-      </footer>
-    </main>
+      <section class="setupStep">
+        <div class="row">
+          <h3>1　连接手机</h3>
+          <span id="phoneInfo" class="badge"></span>
+        </div>
+        <p>在 Mac 安装 DevEco Studio 的 HDC。手机开启 USB 调试并允许当前电脑访问，再打开小艺，留空输入框。</p>
+        <p class="meta" id="connectDetail"></p>
+        <button id="checkAgain">重新检测</button>
+      </section>
+      <section class="setupStep">
+        <div class="row">
+          <h3>2　配置模型</h3>
+          <span id="modelInfo" class="badge"></span>
+        </div>
+        <p>
+          用已登录的 OpenCode Go，或填入兼容 Chat Completions 的接口地址、模型 ID
+          和密钥。点「测试连接」检查规划和识图，再应用配置。
+        </p>
+        <button id="setupModel">模型与 API</button>
+      </section>
+      <section class="setupStep">
+        <h3>3　从一条简单指令开始</h3>
+        <p>
+          点「预览计划」核对要发的文字，再点「运行测试」。真机执行会覆盖剪贴板、保留对话，出图可能扣积分。
+        </p>
+        <button id="tryTranslation" class="primary">填入翻译示例</button>
+      </section>
+      <small>工作台只监听本机。连接状态仅表示 USB 可用，运行时请保持手机解锁。</small>
+    </dialog>
     <dialog id="batchModal" aria-labelledby="batchTitle">
       <div class="row">
         <h2 id="batchTitle">批量测试</h2>
@@ -245,7 +460,7 @@
             <input hidden type="file" id="suiteFile" accept=".json,.txt,application/json,text/plain" />
           </div>
         </div>
-        <input id="suiteName" maxlength="96" placeholder="自然语言回归" />
+        <input id="suiteName" aria-label="批次名称" maxlength="96" placeholder="选填，例如本周回归" />
         <label class="btitle" for="batchTasks">每行写一条测试目标</label>
         <textarea
           id="batchTasks"
@@ -258,20 +473,27 @@
           <summary>从用例库选择</summary>
           <div id="selectCases"></div>
         </details>
-        <div class="limits">
-          <label>最多发送<input type="number" min="0" max="400" step="1" id="sendLimit" value="20" /></label>
-          <label>最多出图<input type="number" min="0" max="200" step="1" id="imageLimit" value="0" /></label>
-          <label>需要附图时使用<select id="batchSample" aria-label="批量测试样图"></select></label>
-        </div>
-        <div class="prepLine">
-          <span>每条用例开始前</span><label><input type="checkbox" id="batchClear" />清除上下文</label
-          ><label><input type="checkbox" id="batchErase" />删除对话记录</label>
-        </div>
-        <small id="sessionHelp">同一条用例中的连续追问会保留上下文。删除对话记录可能无法恢复。</small>
-        <div class="prepLine">
-          <label><input id="batchVision" type="checkbox" />批量启用图片视觉验收</label
-          ><small id="visionAvailability"></small>
-        </div>
+        <details id="batchOptions">
+          <summary>运行设置 <span id="batchCaps"></span></summary>
+          <div class="limits">
+            <label
+              >最多发送<input type="number" min="0" max="400" step="1" id="sendLimit" value="20"
+            /></label>
+            <label
+              >最多出图<input type="number" min="0" max="200" step="1" id="imageLimit" value="0"
+            /></label>
+            <label>需要附图时使用<select id="batchSample" aria-label="批量测试样图"></select></label>
+          </div>
+          <div class="prepLine">
+            <span>每条用例开始前</span><label><input type="checkbox" id="batchClear" />清除上下文</label
+            ><label><input type="checkbox" id="batchErase" />删除对话记录</label>
+          </div>
+          <small id="sessionHelp">同一条用例中的连续追问会保留上下文。删除对话记录可能无法恢复。</small>
+          <div class="prepLine">
+            <label><input id="batchVision" type="checkbox" />允许模型查看本批测试图片</label
+            ><small id="visionAvailability"></small>
+          </div>
+        </details>
         <p class="meta" id="batchCount"></p>
         <div class="row batchBtns">
           <button id="exportSuite" class="link">导出测试集</button>
@@ -301,11 +523,16 @@
           ><button id="resumeQueue">仅接续未启动项</button>
         </div>
         <div class="navRecord" id="comparePane" aria-live="polite" hidden>
-          <div class="navTitle"><b>同题对比</b><button class="link" id="compareExport">导出对比报告</button></div>
+          <div class="navTitle">
+            <b>同题对比</b><button class="link" id="compareExport">导出对比报告</button>
+          </div>
           <label class="line" id="compareChoices" hidden>选择基线<select id="compareSelect"></select></label>
-          <small id="compareBase"></small><div id="compareSummary"></div>
+          <small id="compareBase"></small>
+          <div id="compareSummary"></div>
           <small id="compareParts"></small>
-          <small class="coverageNote">首判覆盖统计已给出通过或未通过结论的任务。计算准确率还需独立参考答案。</small>
+          <small class="coverageNote"
+            >首判覆盖统计已给出通过或未通过结论的任务。计算准确率还需独立参考答案。</small
+          >
         </div>
         <div id="queueItems"></div>
       </section>
@@ -384,88 +611,81 @@
         <h2 id="modelsTitle">模型与 API</h2>
         <button id="close" class="link">关闭</button>
       </div>
-      <p class="meta">规划和图片验收使用兼容 Chat Completions 的接口。决策层单独使用 System One。</p>
-      <h3>规划与文字验收</h3>
-      <select id="textMode" aria-label="选择文字模型">
-        <option value="keep">保持当前配置</option>
+      <p class="meta" id="configIntro">一个多模态模型即可生成计划、选择下一步并核对文字和图片。</p>
+      <label for="modelSelect" class="modelLabel">模型</label>
+      <select id="modelSelect">
+        <option value="keep">使用当前模型</option>
         <option value="deepseek-v4.1-flash">OpenCode Go · DeepSeek V4.1 Flash</option>
         <option value="deepseek-v4-pro">OpenCode Go · DeepSeek V4 Pro</option>
-        <option value="mlx">本机文字 · MLX（实验）</option>
-        <option value="custom">自定义 API</option>
+        <option value="custom">自定义多模态 API</option>
+        <option value="mlx">本机 MLX（实验）</option>
       </select>
-      <div id="textFields" hidden>
-        <input id="purl" placeholder="接口地址，包含 /v1" aria-label="文本接口" /><input
-          id="pmodel"
-          placeholder="模型 ID"
-          aria-label="文本模型"
-        /><input
-          id="pkey"
-          type="password"
-          placeholder="API Key（本地服务可留空）"
+      <div id="modelFields" hidden>
+        <label for="purl">接口地址</label>
+        <input
+          id="purl"
+          type="url"
+          spellcheck="false"
           autocomplete="off"
-          aria-label="文本密钥"
+          placeholder="https://example.com/v1"
         />
+        <label for="pmodel">模型 ID</label>
+        <input id="pmodel" spellcheck="false" autocomplete="off" placeholder="服务商提供的模型名称" />
+        <label for="pkey">API Key</label>
+        <input id="pkey" type="password" placeholder="本机服务可留空" autocomplete="off" />
       </div>
       <div class="checkModelBar">
-        <button id="testModel" class="link">验证所选模型</button
-        ><small>用公开样例检查规划、正例和反例，不操作手机。</small>
+        <button id="testModel">测试连接</button>
+        <small>发送一条示例指令和两张随机色卡，不读取手机。最多调用两次模型。</small>
       </div>
-      <div id="modelResult" class="tray" hidden aria-live="polite"></div>
-      <h3>动态决策与首判</h3>
-      <select id="decisionMode" aria-label="选择动态决策模型">
-        <option value="keep">保持当前配置</option>
-        <option value="planner">仅使用文字模型</option>
-        <optgroup label="OpenCode Go · Jev 1.16">
-          <option value="opencode-go:route">仅选路 · OpenCode Go</option>
-          <option value="opencode-go">选路与短答首判 · OpenCode Go</option>
-        </optgroup>
-        <optgroup label="TypeSafe 直连 · Jev 1.16">
-          <option value="typesafe:route">仅选路 · TypeSafe 直连</option>
-          <option value="typesafe">选路与短答首判 · TypeSafe 直连</option>
-        </optgroup>
-      </select>
-      <small id="decisionNote" class="studioNote">Jev 从当前候选入口中选择，核验短答。复杂任务交给文字模型。</small>
-      <h3>图片验收</h3>
-      <div id="localVisionPanel" hidden class="tray">
-        <div class="row">
-          <b>本机视觉 · MLX</b><button class="link" id="toggleLocalVision">选用本机模型</button>
-        </div>
-        <small id="localVisionNote"
-          >本机已安装。选用后仍需在测试或复验时勾选视觉验收，模型会按需加载并在核对后释放。</small
-        >
-      </div>
-      <select id="visionMode" aria-label="选择图片模型">
-        <option value="keep">保持当前配置</option>
-        <option value="off">关闭视觉验收</option>
-        <option value="custom">自定义视觉 API</option>
-      </select>
-      <div id="visionFields" hidden>
-        <input id="vurl" placeholder="接口地址，包含 /v1" aria-label="视觉接口" /><input
-          id="vmodel"
-          placeholder="模型 ID"
-          aria-label="视觉模型"
-        /><input id="vkey" type="password" placeholder="API Key" autocomplete="off" aria-label="视觉密钥" />
-      </div>
-      <details id="clipConfig" class="apiDetails">
-        <summary>整段录屏分析 <span id="clipService"></span></summary>
-        <p class="meta">
-          仅用于主动选择并确认的视频。服务需支持 video_url 内嵌 MP4 或 WebM。密钥与文字、图片模型互相独立。
-        </p>
-        <input id="clipUrl" aria-label="视频接口" placeholder="接口地址，包含 /v1" /><input
-          id="clipModel"
-          aria-label="视频模型"
-          placeholder="模型 ID"
-        />
-        <input id="clipKey" type="password" aria-label="视频密钥" autocomplete="off" placeholder="API Key" />
-        <div class="row">
-          <button id="clipSave">设置视频接口</button><button class="link" id="clipOff">关闭视频接口</button>
-        </div>
+      <div id="modelResult" role="status" hidden aria-live="polite"></div>
+      <details id="advancedModels">
+        <summary>高级设置</summary>
+        <details id="routeConfig" class="apiDetails">
+          <summary>动态决策与首判 <span id="routeSummary"></span></summary>
+          <select id="decisionMode" aria-label="选择动态决策模型">
+            <option value="keep">保持当前配置</option>
+            <option value="planner">仅使用当前模型</option>
+            <optgroup label="OpenCode Go · Jev 1.16">
+              <option value="opencode-go:route">仅选路 · OpenCode Go</option>
+              <option value="opencode-go">选路与短答首判 · OpenCode Go</option>
+            </optgroup>
+            <optgroup label="TypeSafe 直连 · Jev 1.16">
+              <option value="typesafe:route">仅选路 · TypeSafe 直连</option>
+              <option value="typesafe">选路与短答首判 · TypeSafe 直连</option>
+            </optgroup>
+          </select>
+          <small id="decisionNote" class="studioNote"
+            >Jev 从当前候选入口中选择，核验短答。复杂任务交给当前模型。</small
+          >
+        </details>
+        <details id="clipConfig" class="apiDetails">
+          <summary>整段录屏分析 <span id="clipService"></span></summary>
+          <p class="meta">
+            仅用于主动选择并确认的视频。服务需支持 video_url 内嵌 MP4 或 WebM。视频接口单独授权。
+          </p>
+          <input id="clipUrl" aria-label="视频接口" placeholder="接口地址，包含 /v1" /><input
+            id="clipModel"
+            aria-label="视频模型"
+            placeholder="模型 ID"
+          />
+          <input
+            id="clipKey"
+            type="password"
+            aria-label="视频密钥"
+            autocomplete="off"
+            placeholder="API Key"
+          />
+          <div class="row">
+            <button id="clipSave">设置视频接口</button><button class="link" id="clipOff">关闭视频接口</button>
+          </div>
+        </details>
       </details>
-      <p id="configMsg" class="warning"></p>
-      <button id="save" class="primary">应用配置</button>
-      <p class="meta">
-        运行时，文本模型会收到任务和需要判断的本轮对话。仅勾选视觉验收后才会向视觉模型传图。手机输入可能覆盖剪贴板。
-      </p>
+      <p id="configMsg" role="alert" class="warning"></p>
+      <div class="modelSave">
+        <small>配置在本次服务运行期间生效。只有勾选图片验收，才会发送测试图片。</small>
+        <button id="save" class="primary">应用配置</button>
+      </div>
       <p id="local" class="meta"></p>
     </dialog>
     <dialog id="caseModal">
@@ -490,5 +710,6 @@
     <script src="/recording.js"></script>
     <script src="/app.js"></script>
     <script src="/batch.js"></script>
+    <script src="/workbench.js"></script>
   </body>
 </html>

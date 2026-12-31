@@ -33,6 +33,7 @@ function updatePrep() {
         : "默认沿用当前对话。多轮追问保持连续。",
   );
   $("prepNote").classList.toggle("warning", warning);
+  setupView();
 }
 $("resetCtx").onchange = $("eraseChat").onchange = updatePrep;
 function queueMessage(t = "") {
@@ -73,10 +74,27 @@ function suiteRows() {
 function updateBatchButtons() {
   if (!$("batchModal").open) return;
   const count = suiteRows().length;
+  $("batchCaps").classList.toggle("caution", $("batchErase").checked);
+  const controls = [
+    "发送上限 " + ($("sendLimit").value || "？"),
+    "出图上限 " + ($("imageLimit").value || "？"),
+  ];
+  if ($("batchSample").value) controls.push("已选图");
+  if ($("batchClear").checked) controls.push("清除上下文");
+  if ($("batchErase").checked) controls.push("每条前删除记录");
+  if ($("batchVision").checked) controls.push("视觉验收");
+  txt("batchCaps", controls.join(" · "));
   txt("batchConnection", queueId ? "设备执行中" : connected ? "手机已连接" : "无手机可预览");
   txt("batchCount", count + " 条用例 · 按列表顺序串行执行，超出上限会在操作前停止。");
   const working = !!(active || starting || queueId || queueBusy || batchPlanning || planning);
-  $("batchPreview").disabled = working || !count || count > 100;
+  $("batchPreview").disabled = working || !count || count > 100 || state.text_configured !== true;
+  if (!working && count && (!connected || state.text_configured === false))
+    txt(
+      "batchCount",
+      count +
+        " 条用例 · " +
+        (state.text_configured === false ? "请先配置模型，或导出用例。" : "可预览，连接手机后可运行。"),
+    );
   const missing = suiteRows().some(
     (c) => needsDemoPhoto(c.demonstration) && !c.sample && !$("batchSample").value,
   );
@@ -129,7 +147,7 @@ function caseLine(c) {
   if (c.task !== c.name) body.append(el("small", "", c.task));
   const opts = [
     c.sample,
-    c.visual ? "视觉模型" : null,
+    c.visual ? "图片验收" : null,
     c.demonstration ? (needsDemoPhoto(c.demonstration) ? "录屏 · 需指定样图" : "来自录屏") : null,
     c.auto_import ? "可能导入图片" : null,
     c.inputs ? "固定输入 " + c.inputs.length + " 轮" : null,
@@ -174,6 +192,7 @@ async function editBatch(spec = null) {
   queueRevision++;
   $("batchPlan").replaceChildren();
   openBatchModal("composePane");
+  $("batchOptions").open = false;
   const previous = $("batchSample").value || $("sample").value;
   $("batchSample").replaceChildren(
     new Option(state.samples?.length === 1 ? "唯一测试图" : "按各用例选择", ""),
@@ -186,9 +205,7 @@ async function editBatch(spec = null) {
     "visionAvailability",
     state.vision
       ? "图片将发送给 " + state.vision + "，复杂修图可能调用两次。"
-      : state.local_vision_available
-        ? "可在「模型与 API」中选用已安装的本机视觉模型。"
-        : "尚未配置视觉模型，本地可检查常见图像变换。",
+      : "请先在「模型与 API」中配置支持图片输入的模型。",
   );
   $("batchErase").checked = false;
   const last = new Set(
@@ -423,8 +440,10 @@ function renderQueue(data) {
           measured.length
         : null,
       "首判覆盖 " +
-        (s.first_decisions ?? data.items.filter((r) => ["pass", "fail"].includes(r.status) && !r.unconfirmed).length) +
-        " / " + data.items.length,
+        (s.first_decisions ??
+          data.items.filter((r) => ["pass", "fail"].includes(r.status) && !r.unconfirmed).length) +
+        " / " +
+        data.items.length,
       measured.length ? "操作中位 " + seconds(t.interaction?.p50, 3) : null,
       t.total?.n ? "单条总计 P95 " + seconds(t.total.p95) : null,
       measured.length ? "操作最慢 " + seconds(t.interaction?.maximum, 3) : null,
@@ -515,7 +534,17 @@ async function viewBatch(id) {
     showingBatch = null;
     txt("queueName", "读取批次…");
     for (const k of ["queueStats", "queueItems", "queueSummary", "queueState"]) $(k).replaceChildren();
-    for (const k of ["queueHtml", "queueCsv", "queueJson", "queueReuse", "queueCompare", "comparePane", "resumeQueue", "stopQueue"]) hide(k);
+    for (const k of [
+      "queueHtml",
+      "queueCsv",
+      "queueJson",
+      "queueReuse",
+      "queueCompare",
+      "comparePane",
+      "resumeQueue",
+      "stopQueue",
+    ])
+      hide(k);
   }
   try {
     const data = await api("batches/" + id);
@@ -570,7 +599,7 @@ async function submitBatch(resume = null) {
   if (
     !resume &&
     spec.cases.some((c) => c.auto_import || c.visual) &&
-    !confirm("测试集中有自动导入样图或调用视觉模型的选项，是否按所选用例执行？")
+    !confirm("测试集中有自动导入样图或向模型发送图片的选项，是否按所选用例执行？")
   )
     return;
   queueBusy = true;
@@ -630,16 +659,17 @@ async function showComparison(base) {
   const choices = result.baselines || [];
   hide("compareChoices", choices.length < 2);
   $("compareSelect").replaceChildren(
-    ...choices.map((item) =>
-      new Option(
-        item.created.replace("T", " ").slice(0, 19) + (item.complete ? " · 连续" : " · 中断或缺证"),
-        item.id,
-      ),
+    ...choices.map(
+      (item) =>
+        new Option(
+          item.created.replace("T", " ").slice(0, 19) + (item.complete ? " · 连续" : " · 中断或缺证"),
+          item.id,
+        ),
     ),
   );
   $("compareSelect").value = result.before.id;
   const { before: a, after: b, paired: count, total } = result;
-  const sec = (s) => s == null ? "—" : s.toFixed(2) + " s";
+  const sec = (s) => (s == null ? "—" : s.toFixed(2) + " s");
   txt("compareBase", "基线 " + a.created.replace("T", " ").slice(0, 19) + " · " + count + " 对有可比耗时");
   const summary = $("compareSummary");
   summary.replaceChildren();
@@ -655,31 +685,48 @@ async function showComparison(base) {
     ["首判覆盖", pair("first_decisions", total)],
     ["测试通过", pair("pass", total)],
     ["批次时长", sec(a.seconds) + " → " + sec(b.seconds)],
-  ]) metric(summary, label, value);
+  ])
+    metric(summary, label, value);
   const parts = [];
   if (count) parts.push("手机操作最慢 " + speed("maximum", 3) + "。");
-  if (a.total_time?.n && b.total_time?.n) parts.push("单条总计 P95 " + sec(a.total_time.p95) + " → " + sec(b.total_time.p95) + "。");
-  for (const [label, side] of [["基线", a], ["本次", b]]) {
+  if (a.total_time?.n && b.total_time?.n)
+    parts.push("单条总计 P95 " + sec(a.total_time.p95) + " → " + sec(b.total_time.p95) + "。");
+  for (const [label, side] of [
+    ["基线", a],
+    ["本次", b],
+  ]) {
     const detail = Object.entries(side.counts || {})
       .filter(([, n]) => n > 0)
       .map(([status, n]) => (labels[status] || status) + " " + n);
     if (detail.length) parts.push(label + " " + detail.join("、") + "。");
     if (side.model_usage?.calls) parts.push(label + " " + usageLine(side.model_usage) + "。");
     if (side.continuations?.length)
-      parts.push(label + "原批通过 " + side.original_pass + "/" + total +
-        "，已纳入 " + side.continuations.length + " 次接续。保留原异常，执行时间不含中间间隔。");
+      parts.push(
+        label +
+          "原批通过 " +
+          side.original_pass +
+          "/" +
+          total +
+          "，已纳入 " +
+          side.continuations.length +
+          " 次接续。保留原异常，执行时间不含中间间隔。",
+      );
   }
   txt("compareParts", parts.join(" "));
   $("compareExport").dataset.base = a.id;
   hide("comparePane", false);
 }
 qbind("queueCompare", () => showComparison());
-$("compareSelect").onchange = () => showComparison($("compareSelect").value).catch((e) => queueMessage(e.message));
+$("compareSelect").onchange = () =>
+  showComparison($("compareSelect").value).catch((e) => queueMessage(e.message));
 qbind("compareExport", async () => {
   const id = showingBatch.id;
   const base = $("compareExport").dataset.base;
   if (!base) return;
-  download(await api("batches/" + id + "/compare/" + base + ".html", undefined, true), "一句测-对比-" + id + ".html");
+  download(
+    await api("batches/" + id + "/compare/" + base + ".html", undefined, true),
+    "一句测-对比-" + id + ".html",
+  );
 });
 qbind("queueHtml", async () => {
   const id = showingBatch.id;
@@ -780,7 +827,9 @@ bind("reviewRun", async () => {
           labels[v.status] + " · " + v.seconds + " s",
           v.recovered ? "使用补取的完整预览" : null,
           v.reason,
-          v.lineage?.reason && !v.reason?.includes(v.lineage.reason) ? "前后图关联　" + v.lineage.reason : null,
+          v.lineage?.reason && !v.reason?.includes(v.lineage.reason)
+            ? "前后图关联　" + v.lineage.reason
+            : null,
         ]
           .filter(Boolean)
           .join("　"),

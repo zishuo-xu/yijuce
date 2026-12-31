@@ -1,5 +1,7 @@
 """Re-evaluate saved observations. No device, gesture, plan generation, or mutation."""
 
+import hashlib
+import io
 import json
 import time
 from pathlib import Path
@@ -72,6 +74,26 @@ def image_check(src, out, criterion, mode, prompt, *, analyze=quality.analyze, v
     return verdict, record
 
 
+def question_check(folder, task, history, turn, criterion, api):
+    """Use only the image bound to this observed question, for an explicit multimodal check."""
+    src = folder / "input.png"
+    if (
+        turn.get("kind") != "text"
+        or turn.get("has_image") is not True
+        or turn.get("observed") is not True
+        or not turn.get("attachment_sha256")
+        or not src.is_file()
+        or src.is_symlink()
+        or src.stat().st_size > 12_000_000
+    ):
+        return unsure("没有与本轮问题绑定的样图，未发送图片。")
+    snapshot = src.read_bytes()
+    if hashlib.sha256(snapshot).hexdigest() != turn["attachment_sha256"]:
+        return unsure("样图与本轮提交时的记录不一致，未发送图片。")
+    image = quality.load(io.BytesIO(snapshot))
+    return cloud.judge(task, history, turn, "semantic", criterion, api, image=image)
+
+
 def recovered_image(folder, job, turn):
     rec = folder / "recovered"
     file = rec / "recovery.json"
@@ -89,8 +111,8 @@ def recovered_image(folder, job, turn):
         return img
 
 
-def evaluate(folder, *, semantic=False, planner=None, vision=None):
-    """By default do not make any network call. Optional vision handles semantic images only."""
+def evaluate(folder, *, semantic=False, planner=None, vision=None, shared_model=False):
+    """Network checks require explicit opt-in. Photo questions also require a shared model."""
     start = time.monotonic()
     folder = Path(folder)
     j = json.loads((folder / "run.json").read_text())
@@ -110,14 +132,18 @@ def evaluate(folder, *, semantic=False, planner=None, vision=None):
     nav_index = 0
     aligned = True
     prompt = kind = None
+    has_attachment = pending_attachment = False
     for step in steps:
         op = step[0]
-        if op == "type":
+        if op == "attach":
+            pending_attachment = True
+        elif op == "type":
             prompt = step[1]
         elif op == "submit":
             # A send can have zero, one or several assertions. Index the
             # original observation here, never by the count of assertions.
             n += 1
+            has_attachment, pending_attachment = pending_attachment, False
             kind = step[1]
             row = observed[n] if n < len(observed) else None
             if (
@@ -173,7 +199,23 @@ def evaluate(folder, *, semantic=False, planner=None, vision=None):
                     ):
                         v = unsure("缺少与本轮回答匹配的本机识屏证据。")
                     elif mode == "semantic" and not semantic:
-                        v = unsure("未启用文本模型复验。")
+                        v = unsure("未启用回复复验。")
+                    elif mode == "semantic" and has_attachment != bool(row.get("has_image")):
+                        v = unsure("本轮选图记录与计划不一致，无法核对。")
+                    elif mode == "semantic" and has_attachment and shared_model and vision:
+                        expected = planner or {"provider": "opencode-go", "model": cloud.MODEL}
+                        if vision != expected:
+                            v = unsure("模型配置不一致，未发送本轮配图。")
+                        else:
+                            evidence["vision_model"] = evidence["text_model"] = vision["model"]
+                            v = question_check(
+                                folder,
+                                row["prompt"] if n + 1 < planned_turns else j["task"],
+                                observed[:n],
+                                cloud.assessment_turn(j["task"], row, checks),
+                                criterion,
+                                vision,
+                            )
                     else:
                         if mode == "semantic":
                             evidence["text_model"] = planner["model"] if planner else cloud.MODEL

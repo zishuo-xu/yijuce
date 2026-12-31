@@ -4,6 +4,7 @@ import base64
 import html
 
 import modelmeter
+import supervision
 
 STATUS = {
     "pass": "通过",
@@ -102,6 +103,13 @@ def sensor_html(job):
 
 
 def render(f, j):
+    advice = supervision.outcome(j)
+    outcome_note = (
+        ("<p><b>" + html.escape(advice["label"]) + "</b>　" + html.escape(advice["detail"]) + "</p>")
+        if advice and advice["detail"]
+        else ""
+    )
+
     def e(s):
         return html.escape(str(s))
 
@@ -222,7 +230,7 @@ def render(f, j):
     return f"""<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>一句测 · {app}测试记录 · {status}</title>
 <style>body{{max-width:900px;margin:38px auto;padding:0 5%;color:#1e2b34;font:15px/1.68 system-ui;overflow-wrap:anywhere}}.caution{{padding:14px 18px;border-left:3px solid #b97715;background:#fff5e3;margin:14px 0;color:#80521a}}summary{{cursor:pointer;color:#11675a}}h1{{font-size:25px;line-height:1.5}}h2{{font-size:19px;margin:25px 0 8px}}h3,figcaption{{color:#107261}}article,section{{display:flex;gap:15px}}section{{flex-wrap:wrap;gap:22px;margin:20px 0}}figure{{margin:0;flex:1}}img{{width:100%;border-radius:13px}}small{{color:#64727e}}table{{width:100%;text-align:left}}td,th{{padding:7px;border-bottom:1px solid #ddd}}strong{{display:block;font-size:19px}}blockquote,.check{{background:#f1f7f5;border-radius:12px;padding:14px;margin:10px 0}}q{{color:#476974}}p,blockquote{{white-space:pre-wrap;margin:8px 0}}@media print{{body{{margin:0;font-size:12px}}}}</style>
 <small>一句测　/　{app}　/　{e(j["created"])}　/　{e(j.get("model", ""))}</small>
-<h1>{status}　{title}</h1>{subheading}<p>{e(j.get("reason", ""))}</p><section>{times}</section>
+<h1>{status}　{title}</h1>{subheading}<p>{e(j.get("reason", ""))}</p>{outcome_note}<section>{times}</section>
 <small>{overlap} {e(j.get("cost") or "")}</small>{e(modelmeter.describe(j.get("model_usage")))}{turns}
 <article>{pictures}</article><small>{note}</small>
 {windows}<h2>验收依据</h2>{checks if checks else e(p.get("expect", ""))}{image_metrics}{origin}
