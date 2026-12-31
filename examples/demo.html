@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; img-src data:; style-src 'unsafe-inline'"
+    />
+    <title>一句测 · 离线体验</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #f4f7f6;
+        color: #182e2c;
+        font:
+          15px/1.65 system-ui,
+          -apple-system,
+          "PingFang SC",
+          sans-serif;
+      }
+      main {
+        width: min(1090px, 92%);
+        margin: 0 auto 36px;
+      }
+      nav,
+      header,
+      .switch,
+      .verdict,
+      .pair,
+      footer {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      nav,
+      footer {
+        justify-content: space-between;
+      }
+      nav {
+        padding: 22px 0;
+        border-bottom: 1px solid #dce6e2;
+      }
+      nav strong {
+        font-size: 20px;
+        letter-spacing: 0.04em;
+      }
+      nav strong:before {
+        content: "✓";
+        color: white;
+        background: #076c58;
+        padding: 3px 8px;
+        border-radius: 9px;
+        margin-right: 10px;
+      }
+      h1 {
+        font-size: clamp(25px, 3vw, 34px);
+        line-height: 1.35;
+        letter-spacing: -0.02em;
+        margin: 32px 0 9px;
+      }
+      p {
+        margin: 5px 0;
+      }
+      small,
+      figcaption,
+      .muted,
+      .evidence,
+      footer {
+        font-size: 13px;
+        color: #526c68;
+      }
+      nav small {
+        padding: 4px 13px;
+        background: #e1efe9;
+        color: #056048;
+        border-radius: 18px;
+        font-weight: 580;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 18px;
+        margin: 24px 0;
+      }
+      section {
+        background: #fff;
+        border: 1px solid #dce6e2;
+        border-radius: 17px;
+        padding: 25px;
+        min-width: 0;
+        position: relative;
+      }
+      header span {
+        color: #08755f;
+        font-weight: 680;
+        font-size: 14px;
+      }
+      h2 {
+        font-size: 19px;
+        margin: 0;
+      }
+      .goal {
+        min-height: 54px;
+        margin: 10px 0;
+      }
+      .switch {
+        gap: 5px;
+        background: #f1f5f3;
+        padding: 4px;
+        border-radius: 10px;
+      }
+      .switch label {
+        text-align: center;
+        padding: 7px 4px;
+        flex: 1;
+        cursor: pointer;
+        font-size: 14px;
+        font-weight: 570;
+        border-radius: 7px;
+      }
+      input {
+        position: absolute;
+        opacity: 0;
+        width: 1px;
+        height: 1px;
+      }
+      .panel {
+        display: none;
+        margin-top: 20px;
+      }
+      .rule {
+        color: #314e48;
+        font-weight: 550;
+      }
+      .answer {
+        background: #f7f9f8;
+        border-left: 3px solid #b2cdc6;
+        border-radius: 0 9px 9px 0;
+        margin: 15px 0 19px;
+        padding: 13px 16px;
+      }
+      .answer p {
+        font-size: 17px;
+      }
+      .verdict {
+        margin-top: 14px;
+        align-items: flex-start;
+        padding: 14px;
+        border-radius: 10px;
+        font-size: 14px;
+      }
+      .verdict b {
+        white-space: nowrap;
+      }
+      .pass {
+        color: #05624d;
+        background: #e6f5ef;
+      }
+      .fail {
+        color: #9d3437;
+        background: #feeceb;
+      }
+      .review {
+        color: #7c510d;
+        background: #fff2d8;
+      }
+      figure {
+        margin: 0;
+        flex: 1;
+      }
+      img {
+        width: 100%;
+        display: block;
+        border-radius: 9px;
+      }
+      figcaption {
+        margin: 5px 0 0;
+      }
+      .evidence {
+        margin-top: 10px;
+        font-variant-numeric: tabular-nums;
+      }
+      footer {
+        align-items: flex-start;
+        flex-wrap: wrap;
+        padding: 0 2px;
+      }
+      code {
+        background: white;
+        padding: 5px 10px;
+        color: #126654;
+        border: 1px solid #dce6e2;
+        border-radius: 7px;
+        overflow-wrap: anywhere;
+      }
+      #text0:checked ~ #text0-panel {display:block}
+#text0:checked ~ div label[for=text0] {background:#076c58;color:white}
+#text0:focus-visible ~ div label[for=text0] {outline:3px solid #86cbbd}
+#text1:checked ~ #text1-panel {display:block}
+#text1:checked ~ div label[for=text1] {background:#076c58;color:white}
+#text1:focus-visible ~ div label[for=text1] {outline:3px solid #86cbbd}
+#pic0:checked ~ #pic0-panel {display:block}
+#pic0:checked ~ div label[for=pic0] {background:#076c58;color:white}
+#pic0:focus-visible ~ div label[for=pic0] {outline:3px solid #86cbbd}
+#pic1:checked ~ #pic1-panel {display:block}
+#pic1:checked ~ div label[for=pic1] {background:#076c58;color:white}
+#pic1:focus-visible ~ div label[for=pic1] {outline:3px solid #86cbbd}
+#pic2:checked ~ #pic2-panel {display:block}
+#pic2:checked ~ div label[for=pic2] {background:#076c58;color:white}
+#pic2:focus-visible ~ div label[for=pic2] {outline:3px solid #86cbbd}
+      @media (max-width: 820px) {
+        .grid {
+          grid-template-columns: 1fr;
+        }
+        .goal {
+          min-height: 0;
+          margin: 12px 0 16px;
+        }
+        section {
+          padding: 18px;
+        }
+        h1 {
+          margin-top: 20px;
+        }
+        .switch label {
+          font-size: 13px;
+        }
+        nav {
+          padding: 15px 0;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <nav><strong>一句测</strong><small>离线体验 · 模拟数据</small></nav>
+      <h1>同一道题，怎样判断答对了？</h1>
+      <p class="muted">
+        切换验收要求和返回结果，看看结论为什么会变。这里用本地判定代码预先算出结果，不连接手机或模型，也不消耗积分。
+      </p>
+      <div class="grid">
+        <section aria-label="文字验收">
+          <header>
+            <span>01</span>
+            <h2>改一条要求</h2>
+          </header>
+          <p class="goal">“让助手算 16 加 27，检查答案是不是 43。”</p>
+          <input type="radio" name="text" id="text0" aria-controls="text0-panel" checked><input type="radio" name="text" id="text1" aria-controls="text1-panel"><div class="switch"><label for="text0">包含答案</label><label for="text1">只能有数字</label></div><div class="panel" id="text0-panel"><p class="rule">回复中包含 43 即可。</p><div class="answer"><small>模拟回复</small><p>43。需要我解释一下怎么算的吗？</p></div><div class="verdict pass"><b>通过</b><span>回复中包含「43」。</span></div></div><div class="panel" id="text1-panel"><p class="rule">只允许回复 43，不加其他文字。</p><div class="answer"><small>模拟回复</small><p>43。需要我解释一下怎么算的吗？</p></div><div class="verdict fail"><b>未通过</b><span>回复中有「43」，也包含了要求之外的内容。</span></div></div>
+        </section>
+        <section aria-label="图片验收">
+          <header>
+            <span>02</span>
+            <h2>换一张返回图</h2>
+          </header>
+          <p class="goal">“把这张图左右翻转，保留原来的颜色和画幅。”</p>
+          <input type="radio" name="pic" id="pic0" aria-controls="pic0-panel" checked><input type="radio" name="pic" id="pic1" aria-controls="pic1-panel"><input type="radio" name="pic" id="pic2" aria-controls="pic2-panel"><div class="switch"><label for="pic0">已翻转</label><label for="pic1">原图返回</label><label for="pic2">未加载</label></div><div class="panel" id="pic0-panel"><div class="pair"><figure><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAhwAAAFECAIAAADjqXAsAAAFKklEQVR4nO3csUlDURSA4RdJF3ACRxCnCaSwCE4gTiBOIJlALCwCmUYCWcAuncTewgWi/PCC+b76ct/lND+neZPDfjcAQOEiuQUARAWAkk0FgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkpsNIruYPY32aHx+b5+NHcf26MbfKdjk//vDX+t7k+YPZYjWMwaYCQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAoCoAHB6bCoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgCZaXcV/9l2OR/7CWdqtliN/QT4BZsKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMn59z1E+359MihN0efN4/OGXxe1wNu7Wb6N816YCQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBQBRAeD02FQAyIgKABlRASAjKgBkRAWAzOSw33W3AXDWbCoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAofINFGYZc9hEOtwAAAAASUVORK5CYII=" alt="输入色卡"><figcaption>输入色卡</figcaption></figure><figure><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAhwAAAFECAIAAADjqXAsAAAFLElEQVR4nO3csUlDURSA4RdJF3ACRxCnCaSwCE4gTiBOIE4gFhaBTCMBF7Czk9g7QoL84Snv++rLvYfX/Jzmzfaf7wMAFM6SWwBAVAAo2VQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBmPozke3M71tP8a4vV0/GHL1+2p5xlWnbr5fGHL5Z3p5yFwz62j8MYbCoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAIgKAH+PTQWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAzH0ayWD2N9TTTsVsvxx4BpsWmAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgAZUQEgIyoAZEQFgP//6/vn1fUwGTeb1+MPf709nHIW+KXzq3vfjoNsKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAEBUA/h6bCgAZUQEgIyoAZEQFgIyoAJCZ7T/fu9sAmDSbCgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRAWCo/ADbdxlzAVy9rgAAAABJRU5ErkJggg==" alt="模拟返回的色卡"><figcaption>模拟结果</figcaption></figure></div><div class="verdict pass"><b>通过</b><span>预览左右翻转正确，画幅比例和整体色彩与原图相符。</span></div><p class="evidence">镜像相关性 1.00　·　原图相关性 0.28</p></div><div class="panel" id="pic1-panel"><div class="pair"><figure><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAhwAAAFECAIAAADjqXAsAAAFKklEQVR4nO3csUlDURSA4RdJF3ACRxCnCaSwCE4gTiBOIJlALCwCmUYCWcAuncTewgWi/PCC+b76ct/lND+neZPDfjcAQOEiuQUARAWAkk0FgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkpsNIruYPY32aHx+b5+NHcf26MbfKdjk//vDX+t7k+YPZYjWMwaYCQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAoCoAHB6bCoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgCZaXcV/9l2OR/7CWdqtliN/QT4BZsKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMn59z1E+359MihN0efN4/OGXxe1wNu7Wb6N816YCQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBQBRAeD02FQAyIgKABlRASAjKgBkRAWAzOSw33W3AXDWbCoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAofINFGYZc9hEOtwAAAAASUVORK5CYII=" alt="输入色卡"><figcaption>输入色卡</figcaption></figure><figure><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAhwAAAFECAIAAADjqXAsAAAFKklEQVR4nO3csUlDURSA4RdJF3ACRxCnCaSwCE4gTiBOIJlALCwCmUYCWcAuncTewgWi/PCC+b76ct/lND+neZPDfjcAQOEiuQUARAWAkk0FgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkpsNIruYPY32aHx+b5+NHcf26MbfKdjk//vDX+t7k+YPZYjWMwaYCQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAoCoAHB6bCoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgCZaXcV/9l2OR/7CWdqtliN/QT4BZsKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMn59z1E+359MihN0efN4/OGXxe1wNu7Wb6N816YCQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBQBRAeD02FQAyIgKABlRASAjKgBkRAWAzOSw33W3AXDWbCoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAofINFGYZc9hEOtwAAAAASUVORK5CYII=" alt="模拟返回的色卡"><figcaption>模拟结果</figcaption></figure></div><div class="verdict fail"><b>未通过</b><span>结果与未变换的原图更吻合。</span></div><p class="evidence">镜像相关性 0.28　·　原图相关性 1.00</p></div><div class="panel" id="pic2-panel"><div class="pair"><figure><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAhwAAAFECAIAAADjqXAsAAAFKklEQVR4nO3csUlDURSA4RdJF3ACRxCnCaSwCE4gTiBOIJlALCwCmUYCWcAuncTewgWi/PCC+b76ct/lND+neZPDfjcAQOEiuQUARAWAkk0FgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkpsNIruYPY32aHx+b5+NHcf26MbfKdjk//vDX+t7k+YPZYjWMwaYCQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAoCoAHB6bCoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgCZaXcV/9l2OR/7CWdqtliN/QT4BZsKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMn59z1E+359MihN0efN4/OGXxe1wNu7Wb6N816YCQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBQBRAeD02FQAyIgKABlRASAjKgBkRAWAzOSw33W3AXDWbCoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAofINFGYZc9hEOtwAAAAASUVORK5CYII=" alt="输入色卡"><figcaption>输入色卡</figcaption></figure><figure><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAhwAAAFECAIAAADjqXAsAAAEt0lEQVR4nO3XMQ0AIADEQMC/TBaCCUx0YLgT8Gvzc587AKCwkhUAEBUASp4KABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRAUBUAPiPpwJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAIgKAP/xVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogJARlQAyIgKABlRASAjKgBkRAWAjKgAkBEVADKiAkBGVADIiAoAGVEBICMqAGREBYCMqACQERUAMqICQEZUAMiICgAZUQEgIyoAZEQFgIyoAJARFQAyogLAqDwfVQVALsjafQAAAABJRU5ErkJggg==" alt="模拟返回的色卡"><figcaption>模拟结果</figcaption></figure></div><div class="verdict review"><b>待复核</b><span>结果可能尚未加载或没有足够的可见细节。</span></div><p class="evidence">预览为纯色，缺少可比对的结构</p></div>
+        </section>
+      </div>
+      <footer>
+        <span>试用真机版时，写下一句话，运行后可将当轮输入存成回归用例。</span
+        ><code>uv run --frozen bench.py web</code>
+      </footer>
+    </main>
+  </body>
+</html>

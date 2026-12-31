@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "source": "模拟录屏 · 系统应用、两轮翻译与修图",
+  "synthetic": true,
+  "duration_ms": 26000,
+  "segments": [
+    {
+      "name": "启动应用后返回",
+      "start_ms": 0,
+      "end_ms": 7000,
+      "task": "请小艺帮我打开计算器，核对手机真的切到了计算器后返回小艺。",
+      "observations": [
+        {"ms": 0, "kind": "screen", "text": "小艺文字对话页"},
+        {"ms": 2381, "kind": "input", "text": "请帮我打开计算器"},
+        {"ms": 4762, "kind": "foreground", "text": "计算器"},
+        {"ms": 6414, "kind": "return", "text": "小艺"}
+      ],
+      "checks": [
+        {"kind": "foreground", "criterion": "计算器"}
+      ]
+    },
+    {
+      "name": "多轮翻译保留明天，改为晚上八点",
+      "start_ms": 7000,
+      "end_ms": 16000,
+      "task": "先让小艺把“明早七点发车”翻译成英文，核对时间和发车含义，再追问“再把时间改成晚上八点”，验证第二轮仍指明天发车且正确改为晚上八点。",
+      "observations": [
+        {"ms": 9524, "kind": "input", "text": "把“明早七点发车”翻译成英文"},
+        {"ms": 11905, "kind": "reply", "text": "The train leaves at 7 a.m. tomorrow."},
+        {"ms": 14286, "kind": "input", "text": "再把时间改成晚上八点"},
+        {"ms": 14800, "kind": "reply", "text": "The train leaves at 8 a.m. tomorrow."}
+      ],
+      "checks": [
+        {"kind": "text", "criterion": "英文准确表达明天早上七点发车。"},
+        {"kind": "text", "criterion": "保留英文、明天和发车含义，时间改为晚上八点。"}
+      ]
+    },
+    {
+      "name": "从对话选图，转黑白并保留构图",
+      "start_ms": 16000,
+      "end_ms": 26000,
+      "task": "打开小艺，在对话里选一张专用测试图，把整张图转成黑白，保留构图。检查返回图片是否去色并保留主体布局。",
+      "observations": [
+        {"ms": 17267, "kind": "screen", "text": "添加附件面板显示照片入口"},
+        {"ms": 19048, "kind": "attachment", "text": "选中一张彩色山景图"},
+        {"ms": 21429, "kind": "screen", "text": "输入框上方出现一张缩略图"},
+        {"ms": 22800, "kind": "input", "text": "把整张图转成黑白，保留构图"},
+        {"ms": 23810, "kind": "image", "text": "画面中出现黑白山景预览"}
+      ],
+      "checks": [
+        {"kind": "image", "criterion": "对比本次给定的专用样图，检查整图黑白且构图未改变。"}
+      ]
+    }
+  ]
+}

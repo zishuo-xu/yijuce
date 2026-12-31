@@ -1,0 +1,172 @@
+"""Reject only proven violations of explicit, whole-answer contracts.
+
+No expected content comes from the planner. Valid structure cannot prove
+meaning. Examples, ambiguous scopes and unsupported forms go to the grader.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import re
+
+import output_rules
+
+_NUM = {c: i + 1 for i, c in enumerate("一二三四五六七八九十")}
+_NUM["两"] = 2
+_SPLIT = re.compile(r"[^，,。！!？?；;：:\n]+")
+_COUNT = re.compile(
+    r"^\s*(?:(?:请让小艺|请小艺|让小艺|请你|请它|请|务必|必须|严格|要求|最终|本轮|整个|完整|验收时要求)\s*){0,5}"
+    r"(?:(?:只|仅)(?:能|可|需|准|允许)?(?:给出|给|返回|回复|输出|回答|写出|写|答)|"
+    r"(?:答复|回复|回答|输出|结果)(?:必须|严格|恰好|正好)?(?:只有|只能有|仅有|限于|仅限|为|是)|"
+    r"(?:只|仅)?(?:用|以))\s*(?P<n>[1-9一二两三四五六七八九十])\s*(?P<unit>行|句话|句)"
+    r"(?=\s*(?:$|概括|总结|复述|回复|说明|回答|作答|介绍|解释|描述|归纳|写出|给出|表达|呈现|概述|展示|转述|讲清|阐述|文字$))"
+)
+_KEY = re.compile(
+    r"(?:唯一(?:的)?(?:字段|属性|键名|键)(?:为|是)?\s*|"
+    r"(?:对象|回复|结果)(?:必须|中|里)?(?:只能有|只有|仅有|只允许有|仅允许有|仅包含|只能包含|只包含)\s*)"
+    r"(?P<key>[A-Za-z_][A-Za-z0-9_]{0,59})(?![A-Za-z0-9_.-])"
+)
+_KIND = re.compile(
+    r"^\s*(?:这?一(?:个|项)(?:字段|属性|键))?\s*(?:的?值)?(?:必须|应该|应当|应|需|须)?(?:是|为)\s*"
+    r"(?:一个|一组|合法的?|有效的?|JSON\s*){0,3}(?P<type>整数|布尔值|布尔型|字符串|对象|数组|数字|数值)"
+    r"(?=\s*(?:$|[，,。!！?？;；:\n]))"
+)
+_OPT = re.compile(
+    r"可选|可以|允许不|不(?:要求|需要|必|用|必然|一定|应当|能|得|可|要)|(?:避免|别|无须|无需|未)只|例如|例句|示例|任选|或|如果|否则|假如|假设|分别|每[个段条句项]|最[少多]|至少|至多|可用|建议|不超过|后的解释"
+)
+_TYPES = {
+    "整数": (int,),
+    "布尔值": (bool,),
+    "布尔型": (bool,),
+    "字符串": (str,),
+    "数组": (list,),
+    "对象": (dict,),
+    "数字": (float, int),
+    "数值": (float, int),
+}
+_END = re.compile(r"[。？！!?]+")
+_PAIRED = re.compile(
+    r'“[^“”\n]*”|「[^「」\n]*」|『[^『』\n]*』|‘[^‘’\n]*’|"[^"\n]*"|（[^（）\n]*）|\([^()\n]*\)'
+)
+
+
+def sentence_count(answer):
+    """Conservative boundaries. Avoid splitting abbreviations, quotes and decimals."""
+    if (
+        not answer
+        or len(answer) > 8192
+        or any(s in answer for s in ("…", "~~~", chr(96) * 3, "<br", "http://", "https://"))
+    ):
+        return None
+    reduced = _PAIRED.sub("内文", answer.strip())
+    if re.search(r"[“”‘’「」『』()（）\[\]{}\"]|(?<!\d)\.|\.(?!\d)", reduced):
+        return None
+    pieces = [s.strip() for s in _END.split(reduced) if s.strip()]
+    if not pieces or any(not re.search(r"[a-zA-Z0-9\u3400-\u9fff]", s) or "\n" in s for s in pieces):
+        return None
+    return len(pieces)
+
+
+def _failure(kind, source, detail):
+    return dict(kind=kind, source=source, ok=False, label=detail, detail=detail)
+
+
+def _count_rule(goal):
+    restrictions = []
+    for part in _SPLIT.finditer(goal):
+        clause = part[0]
+        m = _COUNT.match(clause)
+        if not m or _OPT.search(clause):
+            continue
+        prefix = goal[: part.start()]
+        if re.search(
+            r"例如|可选|举例|^例$|允许|示例|分(?:别|段|成)|第[一二三四1-4][段部条]|先.{1,60}[，,。]", prefix
+        ):
+            continue
+        if re.search(
+            r"(?:然后|并且|再|接着|附上|额外|补充|以外|另写|另外|还要|每一|各自|同时|也要|也需|并(?:列出|给出|说明|写|解释|附|提供|输出))",
+            goal[part.start() + m.end() :],
+        ):
+            continue
+        value = m["n"]
+        n = int(value) if value.isdigit() else _NUM[value]
+        restrictions.append((m[0].strip(), n, m["unit"] == "行"))
+    return restrictions[0] if len(restrictions) == 1 else None
+
+
+def _object_rule(goal, answer):
+    if not re.search("JSON", goal, re.I) or not answer.lstrip().startswith("{") or _OPT.search(goal):
+        return None
+    found = list(_KEY.finditer(goal))
+    if len(found) != 1:
+        return None
+    m = found[0]
+    prefix = goal[: m.start()]
+    if re.search(
+        r"输入(?:中|的)?|给定|原始|原来|原有|新增|添加|素材|举例|假定|(?:下列|以下)(?:的)?\s*(?:JSON|对象)|原对象|嵌套|子对象",
+        goal,
+    ):
+        return None
+    if not re.search(
+        r"(?:返回|给出?|答复|输出|回复|整理为|转(?:换|化)?为|写成|生成|结果|答案|验收|必须|要求)[^。！？]{0,42}JSON|^\s*JSON\s*对象",
+        prefix + m[0],
+        re.I,
+    ):
+        return None
+    if re.search(
+        r"(?:是否有|有无|有没有|举例|示例|例如|讨论|介绍|解释|比较|分析|没有|不含|不得有|不包含|新增|删除|移除|排除|不应有|不再有|不以|不是)\s*$",
+        prefix,
+    ):
+        return None
+    tail = goal[m.end() :]
+    if re.match(r"\s*(?:和|与|以及|、|，还有|/|的子字段)", tail):
+        return None
+    try:
+        obj = json.loads(
+            answer, object_pairs_hook=output_rules._unique, parse_constant=output_rules._invalid
+        )
+    except (ValueError, RecursionError, OverflowError):
+        return None
+    if not isinstance(obj, dict):
+        return None
+    name = m["key"]
+    if set(obj) != {name}:
+        return _failure("keys", m[0], f"要求仅有字段 {name}，实际字段集合不符。")
+    kind = _KIND.match(tail)
+    if not kind:
+        return None
+    value = obj[name]
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    if type(value) not in _TYPES[kind["type"]]:
+        return _failure("value_type", m[0] + kind[0], f"字段 {name} 的 JSON 类型不符合要求。")
+    return None
+
+
+def violation(task, answer):
+    if (
+        not isinstance(task, str)
+        or not 1 <= len(task) <= 1200
+        or not isinstance(answer, str)
+        or not 1 <= len(answer) <= 65536
+    ):
+        return None
+    # Blank quotations without fusing separate clauses.
+    masked = output_rules._QUOTES.sub(lambda m: "□" * len(m[0]), task)
+    masked = output_rules._MATERIAL.split(masked, maxsplit=1)[0]
+    if re.search(r"比如|示例|例如|如果|否则|假如|任选|可选|要是|只需复述原文|逐句翻译|每条要求", masked):
+        return None
+    rule = _count_rule(masked)
+    if rule:
+        source, n, lines = rule
+        num = sum(bool(s.strip()) for s in answer.splitlines()) if lines else sentence_count(answer)
+        if num is not None and num != n and source in task:
+            unit = "个非空行" if lines else "句"
+            return _failure(
+                "lines" if lines else "sentences",
+                source,
+                f"完整答复要求 {n} {unit}，实际识别为 {num} {unit}。",
+            )
+    result = _object_rule(masked, answer)
+    return result if result and result["source"] in task else None
