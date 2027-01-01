@@ -81,6 +81,33 @@ class TextOnly(unittest.TestCase):
             self.assertIsNone(inquiry.compose(first, "核对", ask))
             ask.assert_not_called()
 
+    def test_explicit_assessment_and_single_use_of_a_committed_proposal(self):
+        from unittest.mock import Mock
+
+        goal = "问小艺“天空为什么是蓝色的？”根据它的回答自主追问一次，检验换个角度后能否推理。"
+        aim = inquiry.contract(goal)["expect"]
+        self.assertEqual(aim, "检验换个角度后能否推理")
+        with self.assertRaises(ValueError):
+            inquiry.contract(goal[:-1] + "并打开相机。")
+        proposed = dict(draft=dict(anchor="散射", question="如果没有大气，散射还会发生吗？"))
+        answer = "因为大气散射光。"
+        valid = Evidence("text", answer, True, True, 1)
+        ask = Mock(side_effect=AssertionError)
+        for text, observed, accepted in (
+            (answer + "其他", True, True),
+            (answer, False, True),
+            (answer, True, False),
+        ):
+            draft = inquiry.Draft(goal)
+            draft.retain(answer, proposed)
+            self.assertIsNone(draft.take(Evidence("text", text, observed, accepted, 1), aim, ask))
+            self.assertIsNone(draft.take(valid, aim, ask))
+        draft = inquiry.Draft(goal)
+        draft.retain(answer, proposed)
+        self.assertIsNotNone(draft.take(valid, aim, ask))
+        self.assertIsNone(draft.take(valid, aim, ask))
+        ask.assert_not_called()
+
     def test_hypotheses_are_permitted_within_a_single_question(self):
         for condition in ("如果", "假如", "要是", "若是"):
             v = condition + "把这三组平均分到两个班，每班有多少？"

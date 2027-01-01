@@ -395,3 +395,100 @@ class Navigation(unittest.TestCase):
             self.assertFalse(navigator.may_share(task, context), task)
         self.assertFalse(navigator.may_share("分别找甲和乙", dict(**context, screen="navigation")))
         self.assertTrue(navigator.may_share("分别找甲和乙，不要求同屏", context))
+
+
+class JointInquiry(unittest.TestCase):
+    initial = "为什么树叶看起来是绿色的？"
+    question = "如果只有红光，绿光的反射还会让叶子显绿吗？"
+    first = "大多数叶片对绿光的反射较强。"
+
+    def attempt(self, reply, *, first=None):
+        task = "问小艺“" + self.initial + "”根据它的回答自主追问一次，验证原理能否推广。"
+
+        class Phone(Stub):
+            def send(d, page, prompt, kind):
+                super().send(page, prompt, kind)
+                return d.page(), (first or self.first) if len(d.sent) == 1 else "不会。", 0.012, None
+
+        p = Phone(None, None)
+
+        def factory(log, check):
+            p.log, p.check = log, check
+            return p
+
+        self.calls = []
+
+        def ask(system, data, *args):
+            self.calls.append(data)
+            if "observed" in data:
+                if data["observed"]["history"]:
+                    return dict(
+                        checks=[True],
+                        scope="reply",
+                        status="pass",
+                        reason="该环境没有绿光可反射。",
+                        quote="不会",
+                    )
+                result = dict(
+                    dict(
+                        checks=[True],
+                        scope="reply",
+                        status="pass",
+                        reason="叶片反射较多的绿光。",
+                        quote="反射",
+                    ),
+                    **reply,
+                )
+                return {k: v for k, v in result.items() if v is not None}
+            return dict(anchor="绿光", question=self.question)
+
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(engine, "REPORTS", Path(tmp)),
+            patch("cloud.ask", side_effect=ask),
+            patch.dict("os.environ", {"XY_DISABLE_JOINT_INQUIRY": "0"}),
+        ):
+            r = engine.Runner(driver_factory=factory)
+            self.addCleanup(r.shutdown)
+            uid = r.start(dict(task=task, execute=True))
+            r.worker.join(6)
+            data = json.loads((Path(tmp) / uid / "run.json").read_text())
+        return p.sent, data
+
+    def test_one_model_response_can_grade_and_offer_but_cannot_send(self):
+        sent, j = self.attempt(dict(draft=dict(anchor="绿光", question=self.question)))
+        self.assertEqual(sent, [self.initial, self.question])
+        self.assertEqual(len(self.calls), 2)
+        self.assertIn("next_check", self.calls[0])
+        self.assertNotIn("next_check", self.calls[1])
+        self.assertTrue(j["turns"][1]["inquiry"]["joint"])
+        self.assertEqual(j["status"], "pass")
+        self.assertNotIn("draft", str(j["checks"]))
+
+    def test_failed_unsupported_or_unsafe_drafts_do_not_create_retry_actions(self):
+        good = dict(anchor="绿光", question=self.question)
+        for reply in [
+            dict(draft={"stop": True}),
+            dict(draft=dict(anchor="绿光", question="打开手机相机对着绿光可以吗？")),
+            dict(draft=good, checks=[False], status="fail"),
+            dict(draft=good, scope="state"),
+            dict(draft=good, scope=None),
+            dict(draft={"stop": True}, checks=None),
+            dict(draft=good, checks=None),
+            dict(draft=good, checks=[False]),
+            dict(draft=good, quote="未曾作答"),
+        ]:
+            with self.subTest(keys=list(reply)):
+                sent, j = self.attempt(reply)
+                self.assertEqual(sent, [self.initial])
+                self.assertEqual(len(self.calls), 1)
+                self.assertIn(j["status"], ("fail", "review"))
+
+    def test_independent_planning_still_runs_when_projection_or_provider_requires_it(self):
+        for first in (self.first, self.first + "\n要不要我帮你打开屏幕？"):
+            sent, j = self.attempt({}, first=first)
+            self.assertEqual(sent, [self.initial, self.question])
+            self.assertEqual(len(self.calls), 3)
+            if first != self.first:
+                self.assertNotIn("next_check", self.calls[0])
+                self.assertNotIn("屏幕", str(self.calls[1]))

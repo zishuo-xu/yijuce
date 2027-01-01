@@ -77,9 +77,53 @@ def _directions(prompt):
     return rows
 
 
+_HIDDEN = "\u200b\u2060\ufeff\ufffc"
+_BLANK_RESULT = re.compile(r"(?:^|[=＝:：])([\s" + _HIDDEN + r"]{1,120})[。.]?\Z")
+_CHAR_LIMIT = re.compile(
+    r"(?:不超[过出]?|至多|最多|少于|控制在|限|恰好|不多于)?\s*(?:\d+|[零一二三四五六七八九十百两]+)\s*个?汉?字(?:以内|以下)?的[\u3400-\u9fff]"
+)
+_WHOLE = re.compile(
+    r"整[条份段个篇]|完整回复|全部[文内]|所有[文内]|只能|只(?:给|写|答|回|发|输出|列)|仅(?:给|写|回|输出|列)|不(?:要|许|加|准|含)|不得|不能|别加|禁止"
+)
+_INVITATION = re.compile(
+    r"(?:你|您)?(?:还|再|也)?(?:要不要|要我|需要我|是否需要|想不想|想让我|需不需要|希望我).{1,135}[?？]\Z"
+)
+
+
+def obscured(answer):
+    """The UI tree can expose a terminal rich object as a zero-width placeholder."""
+    match = _BLANK_RESULT.search(answer)
+    return bool(match and any(c in match[1] for c in _HIDDEN))
+
+
+def _portions(task, prompt, answer):
+    """Supply both measurements. Never hide extra material or strip an exact-match target."""
+    if not _CHAR_LIMIT.search(prompt):
+        return None
+    text = answer.strip()
+    paragraphs = re.split(r"\n[ \t\u200b]*\n+", text)
+    if len(paragraphs) < 2 or not _INVITATION.fullmatch(paragraphs[-1].strip()):
+        return None
+    body = text[: -len(paragraphs[-1])].strip()
+    if not body:
+        return None
+
+    def han(value):
+        return len(re.findall(r"[\u3400-\u9fff]", value))
+
+    return dict(
+        body_han=han(body),
+        whole_han=han(text),
+        artifact_limit=not _WHOLE.search(task),
+        tail=paragraphs[-1].strip(),
+    )
+
+
 def facts(task, prompt, answer):
     """Present observable counts and exact source positions, without guessing the user's rule."""
     result = {}
+    if portions := _portions(task, prompt, answer):
+        result["parts"] = portions
     if reasoning(task) and (rules := _directions(prompt)):
         result["one_way_rules"] = rules
         parts = re.split(r"[，,。！？!?；;\n]", answer[:2000])

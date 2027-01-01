@@ -1,6 +1,6 @@
 [project]
 name = "hdc-testbench"
-version = "0.16.1"
+version = "0.16.2"
 description = "A local, natural-language test workbench for HarmonyOS assistant apps."
 requires-python = ">=3.10"
 readme = "README.md"

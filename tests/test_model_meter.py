@@ -42,6 +42,30 @@ class MeterTest(unittest.TestCase):
         self.assertEqual(clean.summary()["calls"], 2)
         successful.assert_called_once()
 
+    def test_malformed_model_responses_retain_only_a_diagnostic_category(self):
+        from io import BytesIO
+
+        secret = "never include the invalid reply"
+        api = dict(model="test", key="offline", url="https://example.invalid/test")
+        for content, expected in [
+            (None, "missing_content"),
+            (" ", "empty_content"),
+            (secret, "invalid_json"),
+            ('{"a":1,"a":2}', "ambiguous_response"),
+            ("{} {}", "ambiguous_response"),
+            ("[]", "ambiguous_response"),
+        ]:
+            with self.subTest(expected=expected), patch("urllib.request.build_opener") as client:
+                packet = {"choices": [{"message": {"content": content}}]}
+                client.return_value.open.return_value = BytesIO(json.dumps(packet).encode())
+                m = mm.Meter()
+                with self.assertRaises(cloud.ModelResponseError):
+                    m.call("plan", cloud.ask, "test", {"task": secret}, api)
+                self.assertEqual(m.summary()["events"][0]["error_kind"], expected)
+                self.assertEqual(m.summary()["calls"], 1)
+                self.assertEqual(client.return_value.open.call_count, 1)
+                self.assertNotIn(secret, str(m.summary()))
+
     def test_request_scopes_isolate_parallel_tasks_and_count_real_tokens(self):
         left, right = mm.Meter(), mm.Meter()
 

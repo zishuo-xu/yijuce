@@ -219,6 +219,12 @@ class Observation:
             self.event["confidence"] = round(confidence, 5)
 
 
+def timed_out(exc):
+    return isinstance(exc, TimeoutError) or (
+        isinstance(exc, urllib.error.URLError) and isinstance(exc.reason, TimeoutError)
+    )
+
+
 @contextmanager
 def request(provider, model):
     meter, phase = _CURRENT.get() or (None, "other")
@@ -234,6 +240,10 @@ def request(provider, model):
             obs.event["http_status"] = exc.code
             if meter and meter.access:
                 meter.access.record(exc.code)
+        raise
+    except OSError as exc:
+        if timed_out(exc):
+            obs.event["error_kind"] = "timeout"
         raise
     finally:
         if meter:

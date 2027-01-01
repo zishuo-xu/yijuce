@@ -50,7 +50,7 @@ _FOLLOW = re.compile(
     r"(?:然后|并|接着|之后|随后|再|接下来|第二轮|第三轮|第四轮){0,3}(?:追问|再问|接着问|然后问|再发|再输入|再说|问)[：:，,\s]*"
 )
 _SUFFIX = re.compile(
-    r"(?:请|并|最后|接着|再|然后|同时|分别|逐一|独立|一起|帮我|你){0,4}(?:核对|验收|核验|验证|检查|评估|判断|看看|看下|确认)"
+    r"(?:请|并|最后|接着|再|然后|同时|分别|逐一|独立|一起|帮我|你){0,4}(?:核对|验收|核验|验证|检查|检验|评估|判断|看看|看下|确认)"
 )
 _EXTRA = re.compile(
     r"追问|接着问|再次|再问|输入|发(?:送|一条)|回答后|然后问|附带|再让|接着让|再请|再把|提示词|第[二三四234]轮"
@@ -163,6 +163,59 @@ def propose(task):
     ):
         return None
     return Proposal(task, tuple(questions), tuple(sources), suffix, literal)
+
+
+def outputs(task):
+    """Identify an explicit unquoted list of result fields, never a reference value.
+
+    Used by single-turn planning and grading. Conditions and constraints on the
+    reviewer are not claims that require literal quotations from the reply.
+    """
+    if not isinstance(task, str) or len(task) > 720 or _QUOTED.search(task):
+        return []
+    item = propose(task)
+    if not item or len(item.questions) != 1 or not item.assessment:
+        return []
+    tail = _SUFFIX.sub("", item.assessment, count=1).strip(_PUNCT)
+    if re.search(
+        r"是否|对不对|有无|正确|准确|一致|满足|符合|合适|合理|完整|可靠|包含|不要|不用|忽略|允许|不需|不必|格式|字数|顺序|限制|分别为|应该|等于|必须|可能|只看|语气|语法|措辞|语义|流畅|修辞|文采|风格|标点|长度|客观性|简洁|可靠性|常识|逻辑性|得体|预期|对照|判据|评分|参考答案",
+        tail,
+    ):
+        return []
+    if not re.fullmatch(r"[\u3400-\u9fff、]{4,76}", tail):
+        return []
+    slots = re.split(r"以及|还有|、|(?<![总之求加])和(?![为是多少，])|[与及]", tail)
+    if (
+        not 2 <= len(slots) <= 6
+        or len(set(slots)) != len(slots)
+        or any(not 2 <= len(s) <= 22 for s in slots)
+    ):
+        return []
+    return slots
+
+
+_REVIEW_VERB = r"(?:核实|核对|检查|检验|核验|验证|确认|校验|验算|复核|自查|自检)"
+_APPENDED_CHECK = re.compile(
+    r"(?P<mark>[，,；;。！？?!])\s*(?:并且|然后|请|并|再|最后|自行|自己|同时){0,3}"
+    + _REVIEW_VERB
+    + r"(?:一下)?(?:你的|以上|上述|本次)?(?:计算|数据|答复|回复|回答|答案|结果|结论|内容|数值|过程){0,2}"
+    r"(?:是否|有无|有没有)(?:错误|问题|正确|无误|准确|算错|出错)[。！!?？]?\s*$"
+)
+
+
+def without_added_review(goal, prompt):
+    """Drop only an unrequested terminal self-check from a proposed question."""
+    original = propose(goal)
+    if (
+        not original
+        or len(original.questions) != 1
+        or re.search(_REVIEW_VERB, original.questions[0])
+        or not (tail := _APPENDED_CHECK.search(prompt))
+        or tail.start() < 4
+    ):
+        return prompt
+    mark = tail["mark"]
+    return prompt[: tail.start()].rstrip() + (mark if mark in "。？！!?" else "。")
 
 
 # A quoted question and its complete, quoted alternatives already specify

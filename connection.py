@@ -46,7 +46,7 @@ def hint(exc):
         return "服务已响应，但格式不兼容。请检查接口和 JSON 输出能力。"
     if "订阅抵扣" in str(exc):
         return "OpenCode Go 未按订阅抵扣，检查已停止。请核对订阅和余额设置。"
-    if isinstance(exc, TimeoutError):
+    if isinstance(exc, (TimeoutError, cloud.ModelTimeout)):
         return "连接超时，请稍后重试。"
     if "凭据" in str(exc):
         return "未找到 OpenCode Go 凭据，请先登录或填写自定义接口。"

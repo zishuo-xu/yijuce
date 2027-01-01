@@ -282,10 +282,10 @@ class Runner:
 
         return self.hybrid.choose(payload, primary) if self.hybrid else primary(payload)
 
-    def assess(self, *args):
+    def assess(self, *args, **kwargs):
         if self.hybrid and self.hybrid.scope == "all":
-            return cloud.judge(*args, arbiter=self.hybrid)
-        return cloud.judge(*args)
+            return cloud.judge(*args, arbiter=self.hybrid, **kwargs)
+        return cloud.judge(*args, **kwargs)
 
     def decision_state(self):
         return self.hybrid.describe() if self.hybrid else {"mode": "planner"}
@@ -391,6 +391,12 @@ class Runner:
                 return None
         proposal = foreground.bind(task) or dialogue.alternatives(task) or dialogue.propose(task)
         if not proposal:
+            return None
+        if isinstance(proposal, dialogue.Proposal) and any(
+            name not in proposal.questions[0] for name in dialogue.outputs(task)
+        ):
+            # A verbatim slice may have lost a requested result with the rubric.
+            # Only the full planner can rephrase this question.
             return None
         try:
             result = cloud.validate(proposal.compile(), task, self.app_name)
@@ -901,15 +907,25 @@ class Runner:
                 finally:
                     add("动态决策", clock() - before)
 
+            draft = (
+                inquiry.Draft(j["task"])
+                if p.get("inquiry")
+                and not self.hybrid
+                and self.judge_fn in (self.assess, cloud.judge)
+                and cloud.compact(self.planner)
+                and os.getenv("XY_DISABLE_JOINT_INQUIRY") != "1"
+                else None
+            )
+
+            def follow_up(ev, aim):
+                ask = partial(decide_live, system=inquiry.SYSTEM)
+                return draft.take(ev, aim, ask) if draft else inquiry.compose(ev, aim, ask)
+
             agenda = control.Agenda(
                 p["steps"],
                 share=navigator.may_share(j["task"], p),
                 resolve=decide_live if p.get("semantic_choice") else None,
-                inquire=(
-                    lambda ev, aim: inquiry.compose(ev, aim, partial(decide_live, system=inquiry.SYSTEM))
-                )
-                if p.get("inquiry")
-                else None,
+                inquire=follow_up if p.get("inquiry") else None,
             )
             while request := agenda.next(control.Evidence.latest(j["turns"], j["checks"])):
                 check()
@@ -1249,6 +1265,7 @@ class Runner:
                                 mode,
                                 criterion,
                                 self.planner,
+                                **({"draft": draft} if draft and len(j["turns"]) == 1 else {}),
                             )
                         except (RuntimeError, ValueError) as ex:
                             v = dict(status="review", reason=str(ex))

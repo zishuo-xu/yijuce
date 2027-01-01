@@ -178,6 +178,22 @@ class SharedModel(unittest.TestCase):
                 r.check_model({})
         self.assertEqual(original, r.preview_epoch)
 
+    def test_timeout_is_identifiable_without_replaying_or_leaking_request_data(self):
+        for error in (TimeoutError(CUSTOM["key"]), urllib.error.URLError(TimeoutError(CUSTOM["url"]))):
+            with (
+                patch("urllib.request.build_opener") as client,
+                patch("cloud.credential", side_effect=AssertionError),
+            ):
+                client.return_value.open.side_effect = error
+                result = self.runner.check_model({"model": CUSTOM})
+            self.assertEqual(client.return_value.open.call_count, 1)
+            self.assertFalse(result["ok"] or result["connected"])
+            self.assertIn("超时", result["items"][0]["reason"])
+            self.assertEqual(result["model_usage"]["events"][0]["error_kind"], "timeout")
+            self.assertEqual(result["model_usage"]["calls"], 1)
+            self.assertNotIn(CUSTOM["key"], str(result))
+            self.assertNotIn(CUSTOM["url"], str(result))
+
     def test_http_error_never_echoes_secrets_or_retries_automatically(self):
         for code, label in ((401, "密钥"), (403, "无权"), (429, "受限"), (503, "服务")):
             with (
