@@ -330,3 +330,48 @@ class ActiveWindow(unittest.TestCase):
         self.assertEqual(fg.active(link), "计算器")
         link.act.assert_called_once_with("findWindow", {"actived": True})
         link.call.assert_called_with("UiWindow.isActived", "UiWindow#42", [])
+
+
+class StateGrammar(unittest.TestCase):
+    def test_transition_word_only_modifies_provable_window_state(self):
+        for task in [
+            "调出时钟，确认时钟变为当前活动窗口再切回小艺主对话。",
+            "进入时钟，核对时钟成为系统前台，再返回小艺的普通会话。",
+            "打开时钟，观察前台窗口，回到小艺原来的对话页面。",
+        ]:
+            with self.subTest(task=task):
+                self.assertIsNotNone(fg.bind(task))
+                self.assertEqual(fg.return_check(task, dict(ok=True))["status"], "review")
+                self.assertEqual(fg.return_check(task, dict(ok=True, main=True))["status"], "pass")
+
+    def test_unsupported_meanings_are_not_silently_removed(self):
+        for task in [
+            "开启时钟，确认为普通应用。",
+            "打开时钟，核实时钟成为系统应用。",
+            "调出时钟，返回小艺普通对话然后删除对话。",
+            "调出时钟，再启动时钟。",
+            "启动时钟，位置变为系统前台。",
+            "打开时钟，切回计算器主对话。",
+            "调出时钟，回到小艺主对话并解释界面。",
+        ]:
+            self.assertIsNone(fg.bind(task), task)
+
+    def test_main_return_requires_a_live_main_composer_without_any_extra_gesture(self):
+        from unittest.mock import Mock
+
+        from test_destinations import screen
+
+        page = screen("小艺")
+        for pages, ok in [([page], True), ([screen("专用对话")] * 3, False)]:
+            d = Mock()
+            d.navigation_window.return_value = True
+            d.page.side_effect = pages
+            with patch.object(fg.time, "sleep"):
+                recovery = fg.confirm_main(d, "打开时钟，返回小艺普通对话。", dict(ok=True, action="back"))
+            self.assertEqual(recovery["ok"], ok)
+            self.assertEqual(recovery["main"], ok)
+            d.ui.assert_not_called()
+            d.tap.assert_not_called()
+        d = Mock()
+        self.assertFalse(fg.confirm_main(d, "打开时钟，返回小艺主对话。", dict(ok=False))["ok"])
+        d.page.assert_not_called()

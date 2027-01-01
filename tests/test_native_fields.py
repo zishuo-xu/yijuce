@@ -574,6 +574,40 @@ class Native(unittest.TestCase):
         self.assertFalse(job["recovery"]["ok"])
         self.grade.assert_not_called()
 
+    def test_no_action_on_ambiguous_card_then_continue_only_after_verified_return(self):
+        r = self.runner("other-mode")
+        goal = "进入「小艺翻译」智能体，核对「文本翻译」是否可见，再返回普通对话。"
+        uid = r.batches.start(dict(cases=[TASK, goal], max_images=0, max_sends=1, execute=True))
+        r.batches.worker.join(10)
+        b = r.batches.get(uid)
+        self.assertEqual([item["status"] for item in b["items"]], ["review", "pass"])
+        self.assertTrue(b["items"][0]["recovery"]["ok"])
+        self.assertEqual(b["items"][0]["sent"], 0)
+        self.assertEqual(self.dev.pastes, 0)
+        self.assertNotIn(textpanel.MODE, self.dev.touches)
+        self.assertEqual(self.dev.state, "home")
+
+    def test_temporary_ambiguity_must_disappear_before_entry(self):
+        r = self.runner()
+        old = self.dev.page
+        counts = []
+
+        def delayed():
+            page = old()
+            if self.dev.state == "parent" and not self.dev.pastes:
+                counts.append(1)
+                if len(counts) <= 2:
+                    page.append(copy.deepcopy(page[4]))
+            return page
+
+        self.dev.page = delayed
+        uid = r.batches.start(dict(cases=[TASK], max_images=0, max_sends=1, execute=True))
+        r.batches.worker.join(8)
+        b = r.batches.get(uid)
+        self.assertEqual(b["status"], "pass", b["reason"])
+        self.assertGreaterEqual(len(counts), 4)
+        self.assertEqual(self.dev.pastes, 1)
+
     def test_hit_region_rejects_competing_actions_and_mixed_labels(self):
         for label in ("同声传译", "陌生按钮", "清空记录", "立即订阅", "拍照翻译"):
             card = landing()

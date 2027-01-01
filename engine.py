@@ -1354,6 +1354,7 @@ class Runner:
                         t0 = clock()
                         try:
                             recovery = d.restore_state(turn["foreground"])
+                            recovery = foreground.confirm_main(d, j["task"], recovery)
                         except InterruptedError:
                             raise
                         except (RuntimeError, OSError, EOFError, ValueError):
@@ -1389,6 +1390,27 @@ class Runner:
             if status == "pass" and len(j["checks"]) > 1 and not j["turns"]:
                 summary = f"全部 {len(j['checks'])} 项界面检查通过。"
             j.update(status=status, reason=summary)
+        except livefields.Unavailable as ex:
+            # This exception is raised only from a verified, pre-input return.
+            ok = bool(
+                field_adapter
+                and not j["turns"]
+                and not field_adapter.used
+                and field_adapter.visit.report.get("restored")
+                and destinations.evaluate(field_adapter.visit.report, livefields.scope(j["plan"]))["status"]
+                == "pass"
+            )
+            if not ok:
+                j.update(status="error", reason="未能核实功能入口和返回过程。")
+            else:
+                j.update(
+                    status="review",
+                    reason=str(ex),
+                    recovery=dict(ok=True, action="precondition", reason=str(ex), seconds=0),
+                )
+                j["checks"].append(
+                    dict(status="review", criterion=j["task"], mode="precondition", reason=str(ex))
+                )
         except InterruptedError as ex:
             j.update(status="stopped", reason=str(ex))
         except (RuntimeError, ValueError, EOFError, OSError) as ex:

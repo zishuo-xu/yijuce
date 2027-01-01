@@ -131,6 +131,10 @@ def verify(p, turn, journeys, recovery):
     return destinations.confirmed_resume(journeys[0], previous["ms"])
 
 
+class Unavailable(RuntimeError):
+    """No field action was issued and the original empty chat is restored."""
+
+
 class Field:
     """Implements Exchange.fill/send. The app adapter provides no physical commands."""
 
@@ -195,8 +199,12 @@ class Field:
             raise RuntimeError("原功能页缺少可核对的返回控件，未进入输入页面。")
         n = self.layout.tile(destinations._owned(page), current.host)
         if not n:
-            self.visit.finish()
-            raise RuntimeError("目标功能没有唯一可用的入口，未点击。")
+            n = self.visit.relocate(self.layout.tile)
+        if not n:
+            _, verdict, record = self.visit.finish()
+            if record.get("restored") and verdict["status"] == "pass" and not self.used:
+                raise Unavailable("多次观察仍没有唯一可操作的入口。未输入，已核对返回普通对话。")
+            raise RuntimeError("目标功能缺少唯一可用的入口，未能确认返回。")
         self.evidence["parent"] = current.key
         self._guard()
         self.driver.tap(n)

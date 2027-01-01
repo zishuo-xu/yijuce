@@ -252,6 +252,9 @@ def main(argv=None):
     )
     parser.add_argument("--plan-id", help="仅执行同一工作台已预览的单条计划，过期则停止")
     parser.add_argument("--junit", type=pathlib.Path, help="输出 JUnit XML 报告")
+    parser.add_argument(
+        "--independent", action="store_true", help="仅运行通过预检的独立目标，保留未启动项和拒绝原因"
+    )
     parser.add_argument("--suite", type=pathlib.Path, help="一组目标，支持 JSON 或每行一条的 TXT")
     parser.add_argument("--csv", type=pathlib.Path, help="导出批量测试明细")
     parser.add_argument("--html", type=pathlib.Path, help="导出单条或批次离线 HTML，目标文件须不存在")
@@ -275,6 +278,8 @@ def main(argv=None):
         parser.error("--plan-id 需要有效的预览编号和 --execute。")
     if args.document and (args.image or args.visual or args.clear_context or args.delete_history):
         parser.error("--document 不能和样图、视觉上传或清理会话混用。")
+    if args.independent and not (args.suite or args.cases and len(args.cases) > 1):
+        parser.error("--independent 仅用于独立的批量任务。")
     if args.suite and args.image:
         parser.error("批量任务请在各用例中选择样图。")
     if args.csv and (not args.execute or not (args.suite or args.cases and len(args.cases) > 1)):
@@ -308,6 +313,8 @@ def main(argv=None):
                     dict(cases=[json.loads(p.read_text(encoding="utf-8-sig")) for p in args.cases])
                 )
             )
+            if args.independent:
+                spec["independent"] = True
             result = run_suite(spec, args, session)
             show(result)
             return CODES.get(result.get("status", "pass"), 3)

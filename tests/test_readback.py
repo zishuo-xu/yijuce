@@ -84,3 +84,51 @@ class Reading(unittest.TestCase):
             self.assertEqual(check({"map": mapping, "issues": []}), "review")
         self.assertEqual(check({"map": [1, 2], "issues": [[2, "桌", "调换了货物"]]}), "review")
         self.assertEqual(check({"map": [1, 2], "issues": [[2, "灯", "此上下文应译为灯光"]]}), "fail")
+
+    def test_present_numbered_rows_and_retry_one_invalid_shape_only(self):
+        seen = []
+
+        def judge(payload):
+            seen.append(payload)
+            return dict(map=[1, 2, 3] if len(seen) == 1 else [2, 1], issues=[])
+
+        source = ["Good night", ["Snow", "7"]]
+        output = ["雪 | 7", "晚安"]
+        check = self.r.assess("核对含义", source, output, judge)
+        self.assertEqual(check["status"], "pass")
+        self.assertEqual(check["attempts"], 2)
+        self.assertEqual(len(seen), 2)
+        self.assertEqual(seen[0]["source"][0], {"id": 1, "text": "Good night"})
+        self.assertEqual(seen[0]["translation"][1], {"id": 2, "text": "晚安"})
+        self.assertNotIn("repair", seen[0])
+        self.assertEqual(seen[1]["repair"]["expected"], 2)
+        self.assertEqual(seen[1]["repair"]["received"], 3)
+
+    def test_uncertainty_and_quoted_errors_never_trigger_shopping_for_a_pass(self):
+        for value in [
+            dict(uncertain=True),
+            dict(map=[1, 2], issues=[[1, "白", "颜色错了"]]),
+            dict(map=[1], issues=[[1, "蓝", "不在这行"]]),
+        ]:
+            seen = []
+
+            def judge(payload):
+                seen.append(payload)
+                return value if len(seen) == 1 else dict(map=[1], issues=[])
+
+            self.assertEqual(self.r.assess("核对颜色", ["Black"], ["白"], judge)["status"], "review")
+            self.assertEqual(len(seen), 1)
+
+    def test_bad_alignment_has_a_strict_bound_and_preserves_local_checks(self):
+        source = [["Iron", "9"], ["Wood", "8"]]
+        for second in [[1, 1], [1, 2, 3], [2, 1]]:
+            seen = []
+
+            def judge(payload):
+                seen.append(payload)
+                return dict(map=[1, 2, 3, 4] if len(seen) == 1 else second, issues=[])
+
+            result = self.r.assess("核对表格", source, ["铁 | 9", "木 | 8"], judge)
+            self.assertEqual(result["status"], "review")
+            self.assertEqual(len(seen), 2)
+            self.assertEqual(result["attempts"], 2)

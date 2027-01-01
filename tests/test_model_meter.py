@@ -10,6 +10,38 @@ import modelmeter as mm
 
 
 class MeterTest(unittest.TestCase):
+    def test_auth_failure_is_scoped_to_one_batch_and_never_counts_unsent_calls(self):
+        from urllib.error import HTTPError
+
+        successful = Mock()
+
+        def work(code):
+            with mm.request("custom", "test"):
+                if code:
+                    raise HTTPError("https://invalid.invalid", code, "private-provider-response", {}, None)
+                successful()
+
+        for code in [401, 403]:
+            gate = mm.Access()
+            first = mm.Meter(access=gate)
+            other = mm.Meter(access=gate)
+            with self.assertRaises(HTTPError) as rejected:
+                first.call("plan", work, code)
+            rejected.exception.close()
+            with self.assertRaisesRegex(RuntimeError, "HTTP " + str(code)):
+                other.call("judge", work, None)
+            self.assertEqual(mm.combine(first, other)["calls"], 1)
+            self.assertEqual(first.summary()["events"][0]["http_status"], code)
+            self.assertNotIn("private-provider-response", str(first.summary()))
+        successful.assert_not_called()
+        clean = mm.Meter(access=mm.Access())
+        with self.assertRaises(HTTPError) as transient:
+            clean.call("plan", work, 503)
+        transient.exception.close()
+        clean.call("judge", work, None)
+        self.assertEqual(clean.summary()["calls"], 2)
+        successful.assert_called_once()
+
     def test_request_scopes_isolate_parallel_tasks_and_count_real_tokens(self):
         left, right = mm.Meter(), mm.Meter()
 

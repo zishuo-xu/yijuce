@@ -39,6 +39,7 @@ class Phone(Simulated):
         self.asset = materials.decode(pack())
         self.sends = 0
         self.grabs = 0
+        self.reads = 0
         self.imports = 0
         self.content = None
         self.overrides = set()
@@ -83,6 +84,13 @@ class Phone(Simulated):
             self.content = "1" * 64
 
     def page(self):
+        self.reads += 1
+        if self.state == "parent" and self.fault == "slow-parent":
+            import time
+
+            time.sleep(0.048)
+        if self.state == "parent" and self.fault == "lost-ownership" and self.reads > 4:
+            self.window = False
         if self.state == "home":
             return screen("小艺")
         if self.state in ("list", "return"):
@@ -217,6 +225,25 @@ class NativeLoop(unittest.TestCase):
             self.assertEqual(self.phone.sends + self.phone.imports + self.phone.grabs, 0)
             self.assertEqual(self.phone.state, "home")
             self.assertEqual(recheck.evaluate(self.folder)["status"], want)
+
+    def test_single_use_candidates_reduce_layout_reads_without_reusing_touches(self):
+        for task in [READ, GOAL]:
+            with patch.dict("os.environ", {"XY_DISABLE_FRAME_REUSE": "1"}):
+                slow = self.task(task, "slow-parent")
+                ref = self.phone.reads
+                taps = self.phone.touches
+            with patch.dict("os.environ", {"XY_DISABLE_FRAME_REUSE": "0"}):
+                fast = self.task(task, "slow-parent")
+            self.assertEqual((slow["status"], fast["status"]), ("pass", "pass"))
+            self.assertEqual(taps, self.phone.touches)
+            self.assertLessEqual(self.phone.reads, ref - 3)
+            self.assertEqual(fast["navigation"][0]["shared_resume"], 2)
+            self.assertTrue(fast["native_evidence"]["proposals_reused"] >= 1)
+
+    def test_fresh_owner_is_still_required_after_stable_arrival(self):
+        r = self.task(READ, "lost-ownership")
+        self.assertEqual(r["status"], "error")
+        self.assertEqual(self.phone.touches, ["Button", "小艺翻译"])
 
     def test_missing_or_unrelated_attachment_never_contacts_phone(self):
         for values in [

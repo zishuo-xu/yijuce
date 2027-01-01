@@ -66,6 +66,67 @@ class BatchTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             self.q.start(spec("应恰好为 42"))
 
+    def test_optional_plan_isolation_keeps_all_rows_and_one_budget(self):
+        base = self.r.planner_fn
+
+        def independent(task, api=None, **kw):
+            if "不支持" in task:
+                raise ValueError("当前证据不充分")
+            return base(task, api, **kw)
+
+        self.r.planner_fn = independent
+        body = spec("计算并核对42", "目标不支持", "再独立核对42")
+        with self.assertRaises(ValueError):
+            self.q.preview(body)
+        body.update(independent=True, max_sends=2)
+        p = self.q.preview(body)
+        self.assertEqual(p["sends"], 2)
+        self.assertEqual(len(p["plans"]), 3)
+        self.assertTrue(p["plans"][1]["unavailable"])
+        run = self.wait(self.q.start(body))
+        self.assertEqual([r["status"] for r in run["items"]], ["pass", "skipped", "pass"])
+        self.assertNotIn("id", run["items"][1])
+        self.assertEqual(run["summary"]["sent"], 2)
+        self.assertEqual(run["status"], "review")
+        self.assertTrue(run["released"])
+
+    def test_early_structural_rejection_cannot_stop_other_independent_goals(self):
+        real = self.r.offer
+
+        def offer(case):
+            if case["task"] == "无效目标":
+                raise ValueError("无法绑定")
+            return real(case)
+
+        body = spec("无效目标", "独立核对42")
+        with patch.object(self.r, "offer", side_effect=offer):
+            with self.assertRaises(ValueError):
+                self.q.preview(body)
+            p = self.q.preview(dict(body, independent=True))
+            self.assertTrue(p["plans"][0]["unavailable"])
+            self.assertEqual(p["sends"], 1)
+            self.assertFalse(list(engine.REPORTS.glob("*/run.json")))
+
+    def test_isolation_never_exempts_global_limits_or_transport_failure(self):
+        base = self.r.planner_fn
+
+        def independent(task, api=None, **kw):
+            if task == "不可解析":
+                raise ValueError("不支持")
+            if task == "连接中断":
+                raise RuntimeError("模型连接失败")
+            return base(task, api, **kw)
+
+        self.r.planner_fn = independent
+        for k, bad in enumerate(["不可解析", "连接中断"]):
+            body = spec(bad, "核对42")
+            body.update(independent=True, max_sends=0 if not k else 2, request_id="refuse-only-" + str(k))
+            r = self.wait(self.q.start(body))
+            self.assertTrue(all("id" not in entry for entry in r["items"]))
+            self.assertEqual(r["status"], "error")
+        with self.assertRaises(ValueError):
+            self.q.start(dict(spec("核对42"), independent="yes"))
+
     def test_unavailable_local_reader_stops_entire_queue_before_first_send(self):
         with patch("screenreader.available", return_value=False):
             b = self.wait(self.q.start(spec("应恰好为 42", "用屏幕识别核对本轮回复，应恰好为 42")))

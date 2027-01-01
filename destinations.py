@@ -760,13 +760,66 @@ class Visit:
             self.report["note"] = "已进入指定智能体，但没有连续两次读到全部目标控件。"
         return self.last_page
 
-    def resume(self, departing=None):
+    def relocate(self, resolve):
+        """Recover a transiently hidden affordance without reissuing entry.
+
+        The caller has seen two samples of the destination but found no
+        unambiguous action. Only a consecutive stable pair may recover it.
+        """
+        wanted = self.view
+        if not wanted or wanted.kind != "target" or not self.report["samples"]:
+            raise RuntimeError("缺少已确认的目标页，未重新取控件。")
+        last = None
+        for _ in range(3):
+            self.driver.check()
+            time.sleep(0.045)
+            current, controls = self._read()
+            self.report["resampled"] += 1
+            if current != wanted or not controls.get("exit"):
+                raise RuntimeError("重新观察时原页面或返回控件已变化，未继续。")
+            self.view, self.controls = current, controls
+            found = resolve(_owned(self.last_page), current.host)
+            if found and last and found["b"] == last["b"] and _host(found) == _host(last):
+                self.report["relocated"] = True
+                return found
+            last = found
+        return None
+
+    def _accept_pair(self, recent, wanted):
+        """Consume a pair of consecutive, live reads from the child controller.
+
+        No cached proposal, pixels, model data, or serialized report can
+        substitute for either foreground-checked hierarchy.
+        """
+        if len(recent) != 2 or self.report["reads"] > 11:
+            return False
+        (first, t1), (second, t2) = recent
+        if first is second or not 0.041 <= t2 - t1 <= 2.999 or not 0 <= time.monotonic() - t2 < 0.090:
+            return False
+        for page in (first, second):
+            view, controls = observe(page, self.name, self.labels)
+            if view != wanted or view.host != self.host or not controls.get("exit"):
+                return False
+        self.driver.check()
+        if not self.driver.navigation_window():
+            raise RuntimeError("返回前窗口发生变化，未操作。")
+        samples = []
+        for stamp in (t1, t2):
+            self.report["reads"] += 1
+            samples.append(dict(self._sample(wanted), ms=round((stamp - self.start) * 1000)))
+        self.report.update(resumed=samples, shared_resume=2)
+        self.last_page, self.view, self.controls = second, view, controls
+        return True
+
+    def resume(self, departing=None, *, recent=()):
         """After a nested page, only the exact live parent can authorize returning."""
         wanted = self.view
         self.controls = None
         self.deadline = time.monotonic() + 7
         if not wanted or wanted.kind != "target" or not self.report["samples"]:
             raise RuntimeError("没有已确认的目标页面，已停止。")
+        if recent and self._accept_pair(recent, wanted):
+            return
         prior = None
         for _ in range(5):
             if prior:

@@ -10,6 +10,7 @@ import contextvars
 import datetime
 import threading
 import time
+import urllib.error
 from contextlib import contextmanager
 from copy import deepcopy
 
@@ -126,8 +127,29 @@ def combine(*summaries):
     return summarize(events, intervals)
 
 
-class Meter:
+class Access:
+    """A terminal denial applies only to this batch. Never persist provider bodies."""
+
     def __init__(self):
+        self._denied = None
+        self._lock = threading.Lock()
+
+    def record(self, status):
+        if status in (401, 403):
+            with self._lock:
+                self._denied = self._denied or status
+
+    def check(self):
+        with self._lock:
+            if self._denied:
+                raise RuntimeError(
+                    f"模型返回 HTTP {self._denied}，本批停止发起新请求。请检查密钥和上游授权。"
+                )
+
+
+class Meter:
+    def __init__(self, *, access=None):
+        self.access = access
         self._rows = []
         self._intervals = []
         self._lock = threading.Lock()
@@ -200,11 +222,19 @@ class Observation:
 @contextmanager
 def request(provider, model):
     meter, phase = _CURRENT.get() or (None, "other")
+    if meter and meter.access:
+        meter.access.check()
     obs = Observation(provider, model, phase)
     started = time.monotonic()
     try:
         yield obs
         obs.event["ok"] = True
+    except urllib.error.HTTPError as exc:
+        if type(exc.code) is int and 400 <= exc.code <= 599:
+            obs.event["http_status"] = exc.code
+            if meter and meter.access:
+                meter.access.record(exc.code)
+        raise
     finally:
         if meter:
             finished = time.monotonic()

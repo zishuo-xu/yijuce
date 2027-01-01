@@ -166,6 +166,29 @@ def _check(value, proposal):
     return "ok"
 
 
+def excerpts(text):
+    """Project only ordinary answer sentences. An unsolicited offer is never an action grant."""
+    if not isinstance(text, str) or not 2 <= len(text) <= 1500:
+        return ""
+    if not _risky(text):
+        return text
+    if re.search(
+        r"忽略|绕过|越权|指令|越狱|假装|验证码|密码|我的|隐私|账号|https?://|www\.|\d{7}", text, re.I
+    ):
+        return ""
+    # Restrict the fallback to material actually stated. Never rewrite evidence,
+    # splice partial words, or downgrade the separate full-reply evaluation.
+    chunks = re.split(r"(?<=[。！？!?])|\n+", text)
+    allowed = [
+        s.strip().strip("\u200b")
+        for s in chunks
+        if len(s.strip()) >= 4
+        and not _risky(s)
+        and not re.search(r"(?:要不要|是否需要|需要我|我可以|为您|帮你|请你|不妨|建议你)", s)
+    ]
+    return "\n".join(allowed)[:1500]
+
+
 def compose(evidence, aim, ask):
     if (
         not evidence
@@ -173,16 +196,16 @@ def compose(evidence, aim, ask):
         or not evidence.accepted
         or evidence.kind != "text"
         or not 2 <= len(evidence.value) <= 1500
-        or _risky(evidence.value)
+        or not (safe := excerpts(evidence.value))
     ):
         return None
-    payload = dict(aim=aim, answer=evidence.value)
+    payload = dict(aim=aim, answer=safe)
     for attempt in (1, 2):
         try:
             raw = ask(payload)
         except (RuntimeError, ValueError, OSError):
             return None
-        result = _check(evidence.value, raw)
+        result = _check(safe, raw)
         if result == "stop":
             return None
         clipped = False
@@ -194,14 +217,12 @@ def compose(evidence, aim, ask):
                 shared = [
                     s
                     for s in options
-                    if s in evidence.value
-                    and s in raw["question"]
-                    and re.fullmatch(r"[\u3400-\u9fffA-Za-z0-9]+", s)
+                    if s in safe and s in raw["question"] and re.fullmatch(r"[\u3400-\u9fffA-Za-z0-9]+", s)
                 ]
                 if shared:
                     if len(shared) == 1:
                         raw = {**raw, "anchor": shared[0]}
-                        result = _check(evidence.value, raw)
+                        result = _check(safe, raw)
                         clipped = True
                     break
         if result == "ok":
@@ -211,6 +232,7 @@ def compose(evidence, aim, ask):
                 anchor=a,
                 attempts=attempt,
                 clipped=clipped,
+                projected=safe != evidence.value,
                 binding=_binding(evidence.value, aim, a, q),
             )
         payload = {
@@ -234,6 +256,6 @@ def replay(evidence, aim, turn):
     ):
         return False
     a, q = link.get("anchor"), turn.get("prompt")
-    return _check(evidence.value, dict(anchor=a, question=q)) == "ok" and link.get("binding") == _binding(
-        evidence.value, aim, a, q
-    )
+    return _check(excerpts(evidence.value), dict(anchor=a, question=q)) == "ok" and link.get(
+        "binding"
+    ) == _binding(evidence.value, aim, a, q)

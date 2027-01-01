@@ -279,17 +279,29 @@ class BatchQueue:
 
     def preview(self, body, stop=None, *, meter=None):
         spec = normalize(body)
-        meter = meter or modelmeter.Meter()
+        independent = body.get("independent", False)
+        if type(independent) is not bool:
+            raise ValueError("分项预检开关仅接受布尔值。")
+        meter = meter or modelmeter.Meter(access=modelmeter.Access())
 
         for item in spec["cases"]:
             recording.ready(item.get("demonstration"))
 
+        def rejected(exc):
+            if not independent:
+                raise exc
+            # No action can be sourced from this placeholder, even in a cache.
+            return dict(unavailable=True, reason=str(exc)[:260], turns=0, steps=[], uses_image=False)
+
         def plan(c):
             if stop and stop.is_set():
                 raise InterruptedError("已停止规划。")
-            return meter.call(
-                "plan", self.runner.preview, c["task"], c.get("inputs"), c.get("demonstration")
-            )
+            try:
+                return meter.call(
+                    "plan", self.runner.preview, c["task"], c.get("inputs"), c.get("demonstration")
+                )
+            except ValueError as exc:
+                return rejected(exc)
 
         # Do not occupy the entire planning pool waiting on the same goal.
         # Preserve the original order and execution budget, including repeats.
@@ -301,8 +313,13 @@ class BatchQueue:
         candidates = []
         singles = []
         offer = getattr(self.runner, "offer", None)
+        denied = {}
         for key, c in unique.items():
-            proposal = offer(c) if callable(offer) else None
+            try:
+                proposal = offer(c) if callable(offer) else None
+            except ValueError as exc:
+                denied[key] = rejected(exc)
+                continue
             if isinstance(proposal, dialogue.Proposal) and not proposal.literal:
                 candidates.append((key, c, proposal))
             else:
@@ -327,7 +344,7 @@ class BatchQueue:
                 approved += done.result()
                 for k, c, _ in pending[done]:
                     results[k] = pool.submit(plan, c)
-            resolved = {k: future.result() for k, future in results.items()}
+            resolved = denied | {k: future.result() for k, future in results.items()}
         plans = [deepcopy(resolved[k]) for k in keys]
         sends = sum(p["turns"] for p in plans)
         images = sum(s == ["submit", "image"] for p in plans for s in p["steps"])
@@ -399,6 +416,12 @@ class BatchQueue:
         ):
             raise ValueError("批次请求编号无效。")
         spec = {**normalize(body), **conversation.options(body)}
+        if type(body.get("independent", False)) is not bool:
+            raise ValueError("分项预检开关仅接受布尔值。")
+        if body.get("independent"):
+            if any(spec.get(k) for k in conversation.ACTIONS):
+                raise ValueError("分项预检不能同时改变对话或清理历史。")
+            spec["independent"] = True
         material = nativework.check_files(body, [c["task"] for c in spec["cases"]])
         if material:
             spec["document_sha"] = material.sha
@@ -476,8 +499,9 @@ class BatchQueue:
         pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="route-rank")
         session.next_ranking = None
         pending = grading.Pending()
-        planning = modelmeter.Meter()
-        meters = [modelmeter.Meter() for _ in spec["cases"]]
+        access = modelmeter.Access()
+        planning = modelmeter.Meter(access=access)
+        meters = [modelmeter.Meter(access=access) for _ in spec["cases"]]
 
         def save():
             b["seconds"] = round(time.monotonic() - start, 3)
@@ -485,6 +509,7 @@ class BatchQueue:
             self.save(b)
 
         def check():
+            access.check()
             if self.stop.is_set():
                 raise InterruptedError("已停止队列，未自动重发。")
 
@@ -499,6 +524,10 @@ class BatchQueue:
                 raise ValueError("本批需要本机识屏。请先安装识屏组件，手机尚未操作。")
             runs = []
             for i, (c, p) in enumerate(zip(spec["cases"], preview["plans"])):
+                if p.get("unavailable"):
+                    runs.append(None)
+                    b["items"][i].update(status="skipped", planning_blocked=True, reason=p["reason"])
+                    continue
                 if (p.get("agent") or p.get("destination")) and any(
                     spec.get(k) for k in conversation.ACTIONS
                 ):
@@ -521,9 +550,13 @@ class BatchQueue:
                     req["document"] = document
                 runs.append(req)
                 b["items"][i].update(plan=p, planned_images=p["steps"].count(["submit", "image"]))
+            if not any(runs):
+                raise ValueError("没有通过预检的可执行目标，未连接手机。")
             b.update(status="running", reason="按顺序使用一台手机")
             save()
             for i, (req, p) in enumerate(zip(runs, preview["plans"])):
+                if req is None:
+                    continue
                 item = b["items"][i]
                 with self.runner.lock:
                     check()
@@ -556,7 +589,7 @@ class BatchQueue:
                             )
                     following = time.monotonic()
                     rid = self.runner.start(
-                        req, owner=uid, prepared=p, session=session, retain=i + 1 < len(runs)
+                        req, owner=uid, prepared=p, session=session, retain=any(runs[i + 1 :])
                     )
                     item.update(id=rid, status="running")
                     b["index"] = i
@@ -604,10 +637,16 @@ class BatchQueue:
                 if j["status"] in ("running", "error") or j.get("released") is False:
                     raise RuntimeError("执行异常或连接未释放，已停止后续用例。" + j.get("reason", ""))
             pending.finish()
+            access.check()
             counts = summary(b["items"])["counts"]
             b.update(
-                status="fail" if counts["fail"] else "review" if counts["review"] else "pass",
-                reason=f"通过 {counts['pass']}，未通过 {counts['fail']}，待复核 {counts['review']}。",
+                status="fail"
+                if counts["fail"]
+                else "review"
+                if counts["review"] or counts["skipped"]
+                else "pass",
+                reason=f"通过 {counts['pass']}，未通过 {counts['fail']}，待复核 {counts['review']}。"
+                + (f"预检未通过 {counts['skipped']} 项。" if counts["skipped"] else ""),
             )
         except InterruptedError as e:
             b.update(status="stopped", reason=str(e))

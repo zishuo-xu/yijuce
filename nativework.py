@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import os
 import time
 
 import agency
@@ -155,6 +156,9 @@ class Port:
         self.proof = job["native_evidence"] = dict(frames=[])
         if asset:
             self.proof.update(file=asset.name, sha=asset.sha, original=asset.rows)
+        self.reuse = os.getenv("XY_DISABLE_FRAME_REUSE") != "1"
+        self.proposal = None
+        self.recent = ()
         self.journey = destinations.Visit(driver, ["inspect", *self.plan["steps"][1][1:]])
         job["navigation"] = [self.journey.report]
         self.home = False
@@ -274,16 +278,36 @@ class Port:
                 )
         return None
 
+    def _propose(self, frame):
+        # Only propose a touch. Loop always performs the second observation
+        # against the actual device and replaces the local controls before use.
+        if (
+            self.reuse
+            and frame
+            and len(frame.tools) == 1
+            and frame.tools[0].touch
+            and not frame.tools[0].effect
+        ):
+            self.proposal = frame
+
     def observe(self):
         if self.home:
             return Frame("主对话", "restored", done=True)
         if self.journey.view is None:
             return Frame("待核对起点", "start", (Tool("reach", "以当前窗口和目标名称找到功能主页"),))
+        if self.proposal:
+            frame, self.proposal = self.proposal, None
+            self.proof["proposals_reused"] = self.proof.get("proposals_reused", 0) + 1
+            return frame
         waiting = bool(self.issued and not self.received)
         deadline = min(self.deadline, time.monotonic() + (38 if waiting else 3.5))
         while time.monotonic() < deadline:
             page = self._read()
             frame = self._project(page)
+            if self.reuse and frame and self.closing and frame.tools[0].name == "restore":
+                self.recent = (*self.recent[-1:], (page, time.monotonic()))
+            else:
+                self.recent = ()
             if frame and (not self.departed or frame.at != self.departed):
                 self.departed = ""
                 return frame
@@ -350,6 +374,7 @@ class Port:
                 if readback.codes(self.asset.rows) != readback.codes(lines):
                     return
                 self._seal(lines, [])
+                self._propose(self._viewer(after))
                 return
             items = screenreader._scan_once(pane)
             if not 1 <= len(items) <= 100 or any(
@@ -387,10 +412,14 @@ class Port:
             self.journey.enter()
             if not self.journey.report["samples"] or not self.journey.controls.get("exit"):
                 raise RuntimeError("无法确认指定功能主页及其返回控件。")
+            if self.reuse:
+                docview.guard(self.journey.last_page)
+                self._propose(self._project(self.journey.last_page))
         elif op == "read_spec":
             self.proof.update(formats=frame.local.spec, spec_confirmed=True)
             if not self.doc:
                 self._close()
+                self._propose(Frame("功能页", frame.local.key, (_UP,), local=frame.local.back))
         elif op == "stage":
             self.proof.update(
                 formats=frame.local.spec, staged=materials.stage(self.d, self.asset), spec_confirmed=True
@@ -404,7 +433,8 @@ class Port:
             finally:
                 self.reading += time.monotonic() - t0
         elif op == "restore":
-            self.journey.resume()
+            self.journey.resume(recent=self.recent)
+            self.recent = ()
             _, verdict, report = self.journey.finish()
             if not report["restored"] or verdict["status"] != "pass":
                 raise RuntimeError("没有确认返回原始对话。")

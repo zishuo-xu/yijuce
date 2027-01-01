@@ -180,6 +180,13 @@ _FOCUS_WORD = re.compile(
 )
 
 
+_MAIN_RETURN = re.compile(
+    r"(?:回到|返回|退回|切回|回)小艺(?:的)?(?:主|普通|原来的?)(?:会话|对话)(?:页面|页)?"
+    r"(?=[，,。.!！?？、：:；;]|$)"
+)
+_TRANSITION = re.compile(r"(?:成为|变为|转为|变成)(?=(?:当前|系统)?(?:前台|焦点|活动窗口|获焦窗口))")
+
+
 def covers_only_focus(task, target):
     compact = _launch_request(task)
     first = re.search(_ACTION, compact, re.I)
@@ -198,6 +205,8 @@ def covers_only_focus(task, target):
         "焦点",
         rest,
     )
+    rest = _MAIN_RETURN.sub("返回小艺", rest)
+    rest = _TRANSITION.sub("处于", rest)
     pos = 0
     while pos < len(rest):
         if rest.startswith(target, pos):
@@ -284,11 +293,32 @@ def planning_hint(task):
     )
 
 
+def confirm_main(driver, task, recovery):
+    """Extra evidence for a named conversation. No gestures or reading message text."""
+    if not recovery.get("ok") or not _MAIN_RETURN.search(re.sub(r"\s+", "", task)):
+        return recovery
+    import destinations
+
+    for attempt in range(3):
+        driver.check()
+        if not driver.navigation_window():
+            break
+        page = driver.page()
+        view, _ = destinations.observe(page, None, ())
+        if view and view.kind == "main" and driver.navigation_window():
+            return dict(recovery, main=True, reason="已确认普通对话标题和空输入框。")
+        if attempt < 2:
+            time.sleep(0.1)
+    return dict(recovery, ok=False, main=False, reason="已回到小艺，未确认指定的普通对话，停止后续操作。")
+
+
 def return_check(task, recovery):
     """Restoration counts towards the objective only when explicitly requested."""
     if not re.search(r"返回|回到|切回|退回|回来|回去|回小艺", re.sub(r"\s+", "", task)):
         return None
     ok = isinstance(recovery, dict) and recovery.get("ok") is True
+    if _MAIN_RETURN.search(re.sub(r"\s+", "", task)):
+        ok = ok and recovery.get("main") is True
     return dict(
         mode="return",
         criterion="返回小艺",
