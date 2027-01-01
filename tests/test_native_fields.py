@@ -32,7 +32,7 @@ def landing():
         [
             card,
             node("", "Text", [47, 241, 327, 295], textpanel.MODE, _ancestors=[("Stack", ""), ("Flex", "")]),
-            node("", "Text", [48, 312, 431, 361], "常用表达"),
+            node("", "Text", [48, 312, 431, 361], "请输入要翻译的内容"),
             node("", "Text", [66, 610, 344, 668], "同声传译"),
         ]
     )
@@ -119,6 +119,10 @@ class Simulated(Lab):
             p = landing()
             if self.fault == "other" and self.pastes:
                 p[3]["text"] = "其他页面"
+            if self.fault == "other-mode":
+                p[6]["text"] = "拍照翻译"
+            if self.fault == "no-parent-exit":
+                p[1]["accessibilityText"] = "使用麦克风"
             if self.fault == "ambiguous":
                 p.append(copy.deepcopy(p[4]))
             if self.fault == "switch":
@@ -127,6 +131,12 @@ class Simulated(Lab):
         if self.state == "field":
             self.obs += 1
             p = field()
+            if self.fault == "no-exit":
+                p[3]["enabled"] = "false"
+            if self.fault == "misleading-exit":
+                p[3]["description"] = "发送"
+            if self.fault == "exit-drift" and self.obs == 3:
+                p[3]["hint"] = "朗读"
             if self.fault == "draft":
                 p[4]["text"] = "本地已有草稿"
             if self.fault == "old":
@@ -147,6 +157,8 @@ class Simulated(Lab):
         assert self.state == "result"
         self.obs += 1
         p = field(self.clip, ANSWER)
+        if self.fault == "exit-after":
+            p[3]["description"] = "删除记录"
         if self.fault == "echo":
             p[4]["text"] += "?"
         if self.fault == "transient" and self.obs <= 2:
@@ -543,3 +555,45 @@ class Native(unittest.TestCase):
             self.assertEqual(data["model_usage"]["calls"], 0)
             self.assertEqual([p["turns"] for p in data["plans"]], [int(t == TASK) for t in goals])
             self.assertEqual(self.dev.touches, [])
+
+    def test_conflicting_card_or_return_action_prevents_entry_or_paste(self):
+        for fault in ("other-mode", "no-parent-exit", "no-exit", "misleading-exit", "exit-drift"):
+            with self.subTest(fault=fault):
+                job = self.exercise(fault)
+                self.assertNotEqual(job["status"], "pass")
+                self.assertEqual(self.dev.pastes, 0)
+                if fault in ("other-mode", "no-parent-exit"):
+                    self.assertNotIn(textpanel.MODE, self.dev.touches)
+                if fault != "exit-drift":
+                    self.assertEqual(self.dev.typed, [])
+                self.grade.assert_not_called()
+        job = self.exercise("exit-after")
+        self.assertEqual(job["status"], "review")
+        self.assertEqual(self.dev.pastes, 1)
+        self.assertEqual(self.dev.state, "result")
+        self.assertFalse(job["recovery"]["ok"])
+        self.grade.assert_not_called()
+
+    def test_hit_region_rejects_competing_actions_and_mixed_labels(self):
+        for label in ("同声传译", "陌生按钮", "清空记录", "立即订阅", "拍照翻译"):
+            card = landing()
+            card[6]["text"] = label
+            self.assertIsNone(textpanel.tile(card, "121"))
+        for attr in ("accessibilityText", "description", "hint"):
+            card = landing()
+            card[6][attr] = "请输入要翻译的内容"
+            self.assertIs(textpanel.tile(card, "121"), card[5])
+            card[6][attr] = "进入其他页面"
+            self.assertIsNone(textpanel.tile(card, "121"))
+            screen = field()
+            screen[3][attr] = "返回上一页"
+            self.assertIs(textpanel.back(screen, "121"), screen[3])
+            screen[3][attr] = "使用麦克风"
+            self.assertIsNone(textpanel.back(screen, "121"))
+        for handler, page, box in (
+            (textpanel.tile, landing(), [170, 164, 690, 278]),
+            (textpanel.back, field(), [26, 36, 450, 147]),
+        ):
+            overlay = node("another.action", "Button", box, "别的操作", clickable="true")
+            self.assertIsNone(handler([*page, overlay], "121"))
+            self.assertIsNotNone(handler(page, "121"))

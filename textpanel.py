@@ -17,6 +17,7 @@ NAME = "小艺翻译"
 MODE = "文本翻译"
 INPUT_ID = "text_input_area"
 OUTPUT_ID = "text_area"
+_TILE_LABELS = frozenset((MODE, "请输入要翻译的内容"))
 _SOURCE = "自动检测"
 _TARGETS = {
     "中文": "中文 (简体)",
@@ -157,17 +158,8 @@ def tile(items, host):
     parent = one(parents)
     if not parent or not any(t == parent["type"] for t, k in label.get("_ancestors", ())):
         return None
-    group = [n for n in items if inside(n["b"], parent["b"])]
-    if not 1 <= sum(bool(x.get("text")) for x in group) <= 2:
+    if not surface.unambiguous_action(items, parent, _TILE_LABELS.__contains__, target=label):
         return None
-    for x in group:
-        if (
-            x.get("type") in surface.MUTATING | surface.EDITORS
-            or not in_host(x, host)
-            or (x is not parent and surface.yes(x.get("clickable")))
-            or any(x.get(k) and x[k] != MODE for k in ("accessibilityText", "description", "hint"))
-        ):
-            return None
     return label
 
 
@@ -254,7 +246,7 @@ def snapshot(items, host, language):
 
 
 def back(items, host):
-    return one(
+    button = one(
         [
             n
             for n in items
@@ -266,3 +258,4 @@ def back(items, host):
             and surface.yes(n.get("clickable"))
         ]
     )
+    return button if surface.clear_return(items, button) else None

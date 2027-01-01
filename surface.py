@@ -216,6 +216,41 @@ def _enabled(n):
     )
 
 
+def unambiguous_action(items, control, accepts, *, target=None):
+    """Check the full control and the actual tap point, including partial overlaps.
+
+    The surrounding live layout must already establish the role. A text label
+    or a clean rectangle alone never authorizes an action.
+    """
+    if not control or not yes(control.get("clickable")) or not _enabled(control):
+        return False
+    box = control["b"]
+    hit = (target or control)["b"]
+    if not inside(hit, box):
+        return False
+    host = str(control.get("hostWindowId") or "")
+    if not host:
+        return False
+    x, y = (hit[0] + hit[2]) // 2, (hit[1] + hit[3]) // 2
+    for n in items:
+        coords = n["b"]
+        child = inside(coords, box)
+        if not child and not (coords[0] <= x < coords[2] and coords[1] <= y < coords[3]):
+            continue
+        if (
+            n.get("type") in MUTATING | EDITORS
+            or (n is not control and yes(n.get("clickable")))
+            or str(n.get("hostWindowId") or "") != host
+            or (child and any(not accepts(value) for value, _ in _values(n)))
+        ):
+            return False
+    return True
+
+
+def clear_return(items, button):
+    return unambiguous_action(items, button, _BACK.fullmatch)
+
+
 def _unique(rows):
     return rows[0] if len(rows) == 1 else None
 

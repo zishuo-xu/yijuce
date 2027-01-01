@@ -338,6 +338,8 @@ def observe(page, name, labels):
         return Screen("main", host, surface.key_for(["main", host, header["b"], button["b"]])), dict(
             menu=button
         )
+    if not surface.clear_return(items, button):
+        button = None
     hits = _facts(items, host, labels)
     fingerprint = surface.key_for([name, via, host, header["b"], hits])
     return Screen("target", host, fingerprint, hits, via), dict(exit=button)

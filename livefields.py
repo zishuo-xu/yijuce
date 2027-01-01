@@ -178,6 +178,8 @@ class Field:
         view = self.layout.snapshot(items, self.visit.host, self.language)
         if empty and (surface.blocked(page) or (view and (view.text or view.answer))):
             raise RuntimeError("页面已有输入、结果或附件，已保留现场。")
+        if empty and view and not self.layout.back(items, self.visit.host):
+            raise RuntimeError("未确认专用页面的返回控件，未粘贴。")
         return page, items, view
 
     def open(self, initial):
@@ -189,6 +191,8 @@ class Field:
             self.visit.finish()
             raise RuntimeError("未确认指定功能位于目标页面，未输入。")
         current = self.visit.view
+        if not self.visit.controls.get("exit"):
+            raise RuntimeError("原功能页缺少可核对的返回控件，未进入输入页面。")
         n = self.layout.tile(destinations._owned(page), current.host)
         if not n:
             self.visit.finish()
