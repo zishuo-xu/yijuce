@@ -178,7 +178,7 @@ async function device() {
     const d = await api("device");
     connected = d.connected;
     txt("device", connected ? "手机已连接" : "手机未连接");
-    $("device").title = d.reason || "USB 调试已连接";
+    $("device").title = d.reason || "HDC 调试已连接";
     $("device").className = "badge dot " + (connected ? "pass" : "");
   } catch {
     connected = false;
@@ -543,7 +543,7 @@ async function show(j) {
   hide("inspectRun", j.status !== "review" || !j.plan);
   const loopNotes = $("loopNotes");
   loopNotes.replaceChildren();
-  if (j.released === false) loopNotes.append(el("b", "", "未确认 USB 已释放。请检查连接，不要直接重发。"));
+  if (j.released === false) loopNotes.append(el("b", "", "未确认 HDC 已释放。请检查连接，不要直接重发。"));
   if (timingWarning(j)) loopNotes.append(el("div", "", timingWarning(j)));
   const adjustments = (j.adaptations || []).filter((v) => v?.reason);
   if (adjustments.length) {

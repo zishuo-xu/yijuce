@@ -96,7 +96,7 @@ def prepare(runner, job, plan, index, meter):
         or runner.judge_fn not in (runner.assess, cloud.judge)
         or runner.planner_fn is not cloud.plan
         or runner.app_name != "小艺"
-        or (runner.planner and runner.planner.get("provider") != "opencode-go")
+        or not cloud.compact(runner.planner)
         or any(plan.get(k) for k in ("scope", "screen", "uses_image", "context_image", "agent"))
         or any(job.get(k) for k in ("conversation", "visual_requested", "auto_import", "demonstration"))
         or any(c.get("status") != "pass" for c in job["checks"])

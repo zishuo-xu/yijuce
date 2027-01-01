@@ -1,4 +1,4 @@
-"""A USB-only Hypium session for one run, with a per-run extension name."""
+"""An HDC-bound Hypium session for one run, with a per-run extension name."""
 
 import hashlib
 import json
@@ -49,7 +49,7 @@ class Link:
             port = s.getsockname()[1]
         spec = "tcp:" + str(port)
         if "OK" not in self.phone.call("fport", spec, UISOCK):
-            raise RuntimeError("USB 通道不可用")
+            raise RuntimeError("HDC 通道不可用")
         self.port = spec
         time.sleep(0.14)
         deadline = time.monotonic() + 3.6
@@ -218,7 +218,7 @@ class Link:
 
 
 class BatchConnection:
-    """Own at most one live USB channel between consecutive jobs of a serial batch.
+    """Own at most one live HDC channel between consecutive jobs of a serial batch.
 
     Driver state, callbacks, UI objects and drafts are recreated per job. Device
     selection is re-checked by each Driver constructor. Never reconnect a job

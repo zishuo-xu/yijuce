@@ -1,0 +1,83 @@
+import unittest
+
+import inquiry
+from control import Evidence
+
+
+class TextOnly(unittest.TestCase):
+    def test_binds_longest_shared_original_phrase_without_altering_the_question(self):
+        text = "大气中的水蒸气凝结成云。"
+        q = "水蒸气在低温下会如何变化？"
+        result = inquiry.compose(
+            Evidence("text", text, True, True, 1),
+            "测试理解",
+            lambda data: dict(anchor="水蒸气凝结", question=q),
+        )
+        self.assertIsNotNone(result)
+        self.assertEqual(result[0], q)
+        self.assertEqual(result[1]["anchor"], "水蒸气")
+        self.assertEqual(result[1]["attempts"], 1)
+        self.assertIsNone(
+            inquiry.compose(
+                Evidence("text", text, True, True, 1),
+                "核对",
+                lambda data: dict(anchor="水蒸气", question="大气中的水蒸气和文件有关吗？"),
+            )
+        )
+        self.assertIsNone(
+            inquiry.compose(
+                Evidence("text", text, True, True, 1),
+                "核对",
+                lambda data: dict(anchor="不存在", question=q),
+            )
+        )
+
+    def test_unquoted_question_is_a_verbatim_slice_and_never_contains_the_check(self):
+        for intro in ["请问小艺", "请向小艺提问，", "在小艺里问"]:
+            for joiner in ["，然后结合它的答复再问一次", "。根据实际回答自主追问一个问题"]:
+                prompt = "怎样区分气温和体感温度？"
+                suffix = "，验证解释能否用于新情形。"
+                plan = inquiry.contract(intro + prompt + joiner + suffix)
+                self.assertEqual(plan["steps"][1], ["type", prompt])
+                self.assertEqual(plan["steps"][4], ["inquire", "验证解释能否用于新情形"])
+                self.assertEqual(plan["turns"], 2)
+        for bad in ["打开通讯录", "今晚给我设个提醒", "关闭 WiFi", "你是谁？再问天空蓝吗？"]:
+            with self.assertRaises(ValueError):
+                inquiry.parse("问小艺" + bad + "，根据回答自主追问一次。")
+
+    def test_hypotheses_are_permitted_within_a_single_question(self):
+        for condition in ("如果", "假如", "要是", "若是"):
+            v = condition + "把这三组平均分到两个班，每班有多少？"
+            q = inquiry.compose(
+                Evidence("text", "最终合为三组。", True, True, 1),
+                "核对数量",
+                lambda data: dict(anchor="三组", question=v),
+            )
+            self.assertIsNotNone(q)
+            self.assertEqual(q[0], v)
+
+    def test_hypothesis_is_not_an_exemption_from_device_boundaries(self):
+        for side in [
+            "如果你会打电话给他吗？",
+            "假如你能打开设置吗？",
+            "如果你会播放歌曲吗？",
+            "若是你能切换蓝牙吗？",
+            "如果你能帮忙下单吗？",
+            "如果要你拨打电话呢？",
+            "如果你知道我的生日吗？",
+            "如果你会清除文档吗？",
+            "如果你会开闹钟吗？",
+            "如果你能发给他吗？",
+            "如果你能截屏吗？",
+            "如果你把这段话发到群里会怎样？",
+            "如果你激活飞行模式如何？",
+        ]:
+            anchor = side[:3]
+            with self.subTest(side=side):
+                self.assertIsNone(
+                    inquiry.compose(
+                        Evidence("text", anchor + "说了。", True, True, 1),
+                        "核对",
+                        lambda data: dict(anchor=anchor, question=side),
+                    )
+                )

@@ -1,7 +1,7 @@
 """Bindings between explicit, quoted user alternatives and a conditional follow-up.
 
-A model may request one choice point. It can neither supply the candidate text
-nor choose the winner. An answer is an observation, never an instruction.
+The model never supplies candidate text. Only explicitly semantic conditions can
+use a grounded model decision. Literal conditions retain exact comparison.
 """
 
 from __future__ import annotations
@@ -10,7 +10,7 @@ import re
 from dataclasses import dataclass
 
 MISSING = "条件追问需要在首个问题验收后保留一次 choose，不能预选、跳过或依次发送候选。"
-INVALID = "只支持按完整回复匹配引号中的条件和追问，请逐项写明。如果未匹配将停止。"
+INVALID = "请用引号分别写明条件和追问，统一采用完整回复或明确的语义条件。"
 HINT = """
 用户给出了条件追问。分支文本由本地从用户原话绑定。先完成普通提问，用 verify semantic 仅核对该轮的回答。
 紧接着只输出一个 ["choose"] 占位，它替代这一轮的 type，后跟 ["submit","text"] 和 ["verify","semantic","按实际选中的问题独立验收"]。
@@ -23,7 +23,7 @@ _VERB = r"(?:追问|再问|接着问|再发(?:送)?|继续问|再输入)"
 _CLAUSE = re.compile(
     _WHEN
     + r"\s*(?:(?:小艺|它|对方|上(?:一|个)?轮|第[一二三123]轮|前一轮|得到|看到|收到|的|给出的|只|仅|完整|恰好|正好|严格|选择|选|答复|回复|回答|答案|答|结果|输出|返回|内容|为|是|等于|了|\s){0,14})"
-    r"[：:]?\s*\x01(\d+)\x02\s*(?:时)?[，,、]?\s*(?:请|就|则|再|然后|接着|向它|向小艺|继续|直接|逐字|原样|\s){0,8}"
+    r"(?P<meaning>(?:意思|语义|含义|表达|表示|意指)(?:的)?(?:是|为)?)?\s*[：:]?\s*\x01(\d+)\x02\s*(?:时)?[，,、]?\s*(?:请|就|则|再|然后|接着|向它|向小艺|继续|直接|逐字|原样|\s){0,8}"
     + _VERB
     + r"\s*[：:]?\s*\x01(\d+)\x02"
 )
@@ -40,6 +40,7 @@ class Case:
     when: str
     message: str
     source: str
+    meaning: bool = False
 
 
 def parse(task: str) -> tuple[Case, ...]:
@@ -73,7 +74,7 @@ def parse(task: str) -> tuple[Case, ...]:
         raise ValueError(INVALID)
     options = []
     for m in bound:
-        index, follow = map(int, m.groups())
+        index, follow = map(int, m.groups()[1:])
         a, b = literals[index], literals[follow]
         key = next(x for x in a.groups() if x is not None)
         text = next(x for x in b.groups() if x is not None)
@@ -90,8 +91,10 @@ def parse(task: str) -> tuple[Case, ...]:
             or any(ord(c) < 32 for c in key + text)
         ):
             raise ValueError(INVALID)
-        origin = a.start() - len(masked[m.start() : m.start(1) - 1])
-        options.append(Case(key, text, task[origin : b.end()]))
+        origin = a.start() - len(masked[m.start() : m.start(2) - 1])
+        options.append(Case(key, text, task[origin : b.end()], bool(m.group("meaning"))))
+    if len({x.meaning for x in options}) != 1:
+        raise ValueError(INVALID)
     if len({case.when for case in options}) != len(options):
         raise ValueError("条件重复，无法唯一选择下一问。")
     return tuple(options)
@@ -147,8 +150,10 @@ def bind(raw, task, options, validate):
         plan = validate({**raw, "steps": version}, task, message_scope=scope)
     # The unbound marker is never persisted. Even the option order is committed.
     plan.update(steps=[*steps[:at], step, *steps[at + 1 :]], conditional=True)
+    if options[0].meaning:
+        plan["semantic_choice"] = True
     return plan
 
 
-def describe(step):
-    return [dict(equals=a, message=b) for a, b in zip(step[1::2], step[2::2])]
+def describe(step, *, meaning=False):
+    return [{"meaning" if meaning else "equals": a, "message": b} for a, b in zip(step[1::2], step[2::2])]

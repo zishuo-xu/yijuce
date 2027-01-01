@@ -19,6 +19,7 @@ import conversation
 import dialogue
 import grading
 import modelmeter
+import nativework
 import navigator
 import recording
 import screenreader
@@ -43,7 +44,7 @@ def normalize(body):
         if isinstance(row, str):
             row = {"task": row}
         if not isinstance(row, dict) or any(
-            k in row for k in ("steps", "script", "plan", "execute", "command")
+            k in row for k in ("steps", "script", "plan", "execute", "command", "document")
         ):
             raise ValueError("批量用例只接受测试目标和选项，不能包含执行步骤。")
         result.append(cases.normalize(row))
@@ -335,6 +336,11 @@ class BatchQueue:
             sends=sends,
             images=images,
             attachments=sum(p["uses_image"] for p in plans),
+            **(
+                {"documents": sum(p.get("mode") == "document" for p in plans)}
+                if any(p.get("mode") == "document" for p in plans)
+                else {}
+            ),
             model_usage=meter.summary(),
             **(
                 {
@@ -377,6 +383,11 @@ class BatchQueue:
             "request_id": "resume-" + uid,
             "confirm_delete_history": body.get("confirm_delete_history") is True,
         }
+        if body.get("document") is not None:
+            new["document"] = body["document"]
+            asset = nativework.check_files(new, [c["task"] for c in new["cases"]])
+            if not asset or asset.sha != base.get("document_sha"):
+                raise ValueError("接续时必须重新指定相同的文档。")
         return self.start(new, parent=uid)
 
     def start(self, body, *, parent=None):
@@ -388,6 +399,9 @@ class BatchQueue:
         ):
             raise ValueError("批次请求编号无效。")
         spec = {**normalize(body), **conversation.options(body)}
+        material = nativework.check_files(body, [c["task"] for c in spec["cases"]])
+        if material:
+            spec["document_sha"] = material.sha
         fingerprint = hashlib.sha256(
             json.dumps(spec, sort_keys=True, ensure_ascii=False).encode()
         ).hexdigest()
@@ -420,7 +434,9 @@ class BatchQueue:
             self.save(b)
             self.active = uid
             self.stop.clear()
-            self.worker = threading.Thread(target=self._run, args=(b,), name="batch-" + uid)
+            self.worker = threading.Thread(
+                target=self._run, args=(b, body.get("document")), name="batch-" + uid
+            )
             self.worker.start()
             return uid
 
@@ -448,7 +464,7 @@ class BatchQueue:
                         item.update(status="skipped", reason="进程已中断。")
                 self.save(b)
 
-    def _run(self, b):
+    def _run(self, b, document=None):
         from engine import default_sample, valid
 
         start = time.monotonic()
@@ -497,6 +513,12 @@ class BatchQueue:
                     if c.get("demonstration") and not req.get("sample"):
                         raise ValueError("录屏选图需要明确指定本次测试样图，未操作手机。")
                     req["sample"] = valid(req.get("sample", default_sample()))
+                if p.get("mode") == "document":
+                    if not document or any(
+                        req.get(x) for x in ("inputs", "demonstration", "sample", "auto_import", "visual")
+                    ):
+                        raise ValueError("请为文档目标单独提供 Word 材料。")
+                    req["document"] = document
                 runs.append(req)
                 b["items"][i].update(plan=p, planned_images=p["steps"].count(["submit", "image"]))
             b.update(status="running", reason="按顺序使用一台手机")
@@ -605,7 +627,7 @@ class BatchQueue:
                     b.update(status="error", reason="末轮验收记录未能保存，请检查报告目录。")
                 b["model_usage"] = modelmeter.combine(planning, *meters)
                 if not b["released"]:
-                    b.update(status="error", reason="无法确认 USB 测试会话已释放。" + b["reason"])
+                    b.update(status="error", reason="无法确认 HDC 测试会话已释放。" + b["reason"])
                 for item in b["items"]:
                     if item["status"] in ("pending", "running"):
                         item.update(

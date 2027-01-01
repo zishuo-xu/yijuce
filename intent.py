@@ -35,13 +35,15 @@ def effects(plan):
     actions = [s[0] for s in steps]
     return {
         "sends": actions.count("submit"),
+        **({"adaptive_followup": True} if "inquire" in actions else {}),
+        **({"document": True} if ["submit", "document"] in steps else {}),
         "images": sum(s[:2] == ["submit", "image"] for s in steps),
         "attachment": "attach" in actions,
         "screen_read": bool(plan.get("screen")),
-        "navigation": any(a in ("seek", "inspect", "field") for a in actions),
+        "navigation": any(a in ("seek", "inspect", "field", "objective") for a in actions),
         "app_switch": plan.get("scope") == "state" or any(s[:2] == ["verify", "foreground"] for s in steps),
         "agent": plan.get("agent") or plan.get("destination") or None,
-        "direct_ui": any(a in ("tap", "swipe", "back", "field") for a in actions),
+        "direct_ui": any(a in ("tap", "swipe", "back", "field", "objective") for a in actions),
         "continuation": bool(plan.get("context_image")),
         **({"auto_on_paste": True} if "field" in actions else {}),
     }
@@ -54,7 +56,9 @@ def describe(plan):
         **(
             {
                 "choices": [
-                    dict(step=i + 1, options=branches.describe(s))
+                    dict(
+                        step=i + 1, options=branches.describe(s, meaning=bool(plan.get("semantic_choice")))
+                    )
                     for i, s in enumerate(plan["steps"])
                     if s[0] == "choose"
                 ]

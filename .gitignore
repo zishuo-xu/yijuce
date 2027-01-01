@@ -24,3 +24,4 @@ tools/Hypium-LICENSE
 *.zip
 .local-vision/
 .local-ocr/
+.local-profile.json

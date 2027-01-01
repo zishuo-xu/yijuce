@@ -27,6 +27,7 @@ def doctor():
     import cloud
     import device
     import link
+    import localprofile
 
     checks = {}
     try:
@@ -57,6 +58,8 @@ def doctor():
                 checks["planner"] = os.getenv("XY_MODEL_ID") or "需填写模型 ID"
             elif os.getenv("XY_PLAN_URL"):
                 checks["planner"] = os.getenv("XY_PLAN_MODEL") or "需填写模型 ID"
+            elif cfg := localprofile.load():
+                checks["planner"] = cfg["model"]
             else:
                 cloud.credential()
                 checks["planner"] = cloud.MODEL
@@ -91,6 +94,10 @@ def check_model():
 
 def main(argv):
     cmd = argv[0] if argv else "web"
+    if cmd == "configure":
+        import localprofile
+
+        return localprofile.cli(argv[1:])
     if cmd == "check-model":
         if len(argv) > 1:
             print("python bench.py check-model   使用当前模型检查连接、规划和图片理解，不操作手机。")

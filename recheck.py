@@ -6,15 +6,18 @@ import json
 import time
 from pathlib import Path
 
+import agency
 import checkpoints
 import cloud
 import control
 import destinations
 import foreground
 import imagechain
+import inquiry
 import lineage
 import livefields
 import localvision
+import nativework
 import navigator
 import quality
 import screenreader
@@ -126,6 +129,18 @@ def evaluate(folder, *, semantic=False, planner=None, vision=None, shared_model=
     steps = j.get("plan", {}).get("steps", [])
     checks = []
     evidence = {"id": j["id"], "recovered": False, "checks": checks}
+    if j.get("plan", {}).get("native") or any(s[0] == "objective" for s in steps):
+        try:
+            v = nativework.evaluate(
+                j,
+                folder,
+                (lambda payload: cloud.ask(nativework.readback.COMPARE, payload, planner))
+                if semantic
+                else None,
+            )
+        except (ValueError, RuntimeError, OSError, IndexError, TypeError, KeyError, AttributeError):
+            v = unsure("原任务、文档或页面证据无法复验。")
+        return {**evidence, **v, "checks": [v], "seconds": round(time.monotonic() - start, 4)}
     if j.get("plan", {}).get("conditional") or any(s[0] == "choose" for s in steps):
         try:
             canonical = cloud.validate(j["plan"], j["task"])
@@ -202,9 +217,28 @@ def evaluate(folder, *, semantic=False, planner=None, vision=None, shared_model=
             pending_attachment = True
         elif op == "type":
             prompt = step[1]
+        elif op == "inquire":
+            source = control.Evidence.latest(observed[: n + 1], checks)
+            following = observed[n + 1] if n + 1 < len(observed) else None
+            if not inquiry.replay(source, step[1], following):
+                checks.append({**unsure("追问缺少与前一轮真实回答的对应证据。"), "mode": "inquire"})
+                break
+            prompt = following["prompt"]
         elif op == "choose":
             source = control.Evidence.latest(observed[: n + 1], checks)
-            selected = control.choose(step, source)
+            if canonical.get("semantic_choice") and not semantic:
+                selected = None
+            else:
+                try:
+                    selected = control.choose(
+                        step,
+                        source,
+                        resolve=(lambda data: cloud.ask(agency.DECIDE, data, planner))
+                        if canonical.get("semantic_choice")
+                        else None,
+                    )
+                except (ValueError, RuntimeError, OSError):
+                    selected = None
             expected = dict(source=n + 1, alternative=selected + 1) if selected is not None else None
             row = observed[n + 1] if n + 1 < len(observed) else None
             if (

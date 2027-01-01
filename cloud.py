@@ -16,9 +16,11 @@ import contracts
 import destinations
 import dialogue
 import foreground
+import inquiry
 import judgment
 import livefields
 import modelmeter
+import nativegoals
 import navigator
 import output_rules
 import proofs
@@ -95,6 +97,11 @@ def response_object(raw):
     return obj
 
 
+def compact(api):
+    """Enable planner shortcuts only on a compatible, explicitly selected channel."""
+    return not api or api.get("provider") == "opencode-go" or api.get("compact") is True
+
+
 def ask(system, obj, api=None, images=()):
     if api and api.get("local_mlx"):
         import localvision
@@ -157,7 +164,10 @@ def ask(system, obj, api=None, images=()):
     try:
         provider = "opencode-go" if go else "local" if api.get("mlx_transport") else "custom"
         with modelmeter.request(provider, model) as record:
-            with urllib.request.build_opener(*transport.handlers(NoRedirect(), go)).open(
+            handlers = transport.handlers(NoRedirect(), go)
+            if api and api.get("lan_http"):
+                handlers = (*handlers, urllib.request.ProxyHandler({}))
+            with urllib.request.build_opener(*handlers).open(
                 req, timeout=50 if images or (api and api.get("mlx_transport")) else 28
             ) as r:
                 try:
@@ -360,6 +370,8 @@ def requires_image_pair(task):
 
 def validate(raw, task, app_name="小艺"):
     if isinstance(raw, dict) and "error" not in raw:
+        if app_name == "小艺" and (follow := inquiry.contract(task, raw)):
+            return follow
         options = branches.parse(task)
         if options:
             if app_name != "小艺":
@@ -389,6 +401,8 @@ def _validate(raw, task, app_name="小艺", *, message_scope=None):
         if state or steps != visit["steps"]:
             raise ValueError("只读核对必须进入原文指定的智能体，不允许增加操作。")
         return visit
+    if app_name == "小艺" and (native := nativegoals.contract(task, raw)):
+        return native
     if app_name == "小艺" and (field_plan := livefields.plan(task)):
         if state or field_plan["steps"] != steps or DANGER.search(field_plan["prompt"]):
             raise ValueError(livefields.MISMATCH)
@@ -671,8 +685,16 @@ def _compact_assessment(plan, task):
 def plan(task, api=None, *, inputs=None):
     if not isinstance(task, str) or not 1 <= len(task.strip()) <= 1200:
         raise ValueError("请填写 1 至 1200 字的测试目标。")
+    if follow := inquiry.contract(task):
+        if inputs:
+            raise ValueError("自主追问不得指定固定输入。")
+        return follow
     if not inputs and (visit := destinations.plan(task)):
         return validate(visit, task)
+    if native := nativegoals.contract(task):
+        if inputs:
+            raise ValueError("文档和只读任务不接受聊天输入。")
+        return native
     if field_plan := livefields.plan(task):
         if inputs and inputs != [field_plan["prompt"]]:
             raise ValueError("固定输入与原文不一致，未运行。")
@@ -1047,7 +1069,7 @@ def judge(task, history, turn, mode, criterion, api=None, *, arbiter=None, image
         decision is None
         and not attached
         and image is None
-        and (not api or api.get("provider") == "opencode-go")
+        and compact(api)
         and os.getenv("XY_DISABLE_BRIEF_VERDICT") != "1"
     ):
         # Keep the independent check and verbatim evidence. Do not stream or

@@ -72,7 +72,7 @@ def _stop(stream, begin):
 
 def read(port, display):
     if not isinstance(port, str) or not re.fullmatch(r"tcp:[0-9]{1,5}", port):
-        raise ValueError("取图需要当前 USB 转发端口。")
+        raise ValueError("取图需要当前 HDC 转发端口。")
     number = int(port[4:])
     if (
         not 1 <= number <= 65535

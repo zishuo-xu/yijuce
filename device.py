@@ -13,6 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 from PIL import Image
 
 import foreground
+import localprofile
 from link import BusyDevice, Link
 from quality import same_thumb
 
@@ -38,18 +39,26 @@ def hdc(*args, timeout=12):
         raise RuntimeError("HDC 通信超时，请检查手机授权。") from None
     s = r.stdout.decode(errors="replace").strip()
     if r.returncode or "[Fail]" in s or "[Error]" in s:
-        raise RuntimeError("HDC 执行失败，请检查 USB 连接、手机调试授权和屏幕状态。")
+        raise RuntimeError("HDC 执行失败，请检查 HDC 连接、手机调试授权和屏幕状态。")
     return s
 
 
 def target():
+    wanted = os.getenv("XY_HDC_TARGET") or (localprofile.load() or {}).get("target")
+    if wanted:
+        value = localprofile.remote(wanted)
+        lines = [line.split() for line in hdc("list", "targets", "-v").splitlines()]
+        matches = [row for row in lines if row[:3] == [value, "TCP", "Connected"]]
+        if len(matches) != 1:
+            raise RuntimeError("指定的远程 HDC 设备未连接，未切换到其他设备。")
+        return value
     ids = [
         v.strip()
         for v in hdc("list", "targets").splitlines()
         if v.strip() and not v.startswith("[") and " " not in v.strip()
     ]
     if len(ids) != 1:
-        raise RuntimeError("请仅连接一台手机，解锁并允许 USB 调试。")
+        raise RuntimeError("请只连接一台已解锁并允许调试的手机，或明确指定远程 HDC 设备。")
     return ids[0]
 
 

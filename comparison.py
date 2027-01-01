@@ -302,7 +302,7 @@ def render(result):
                 f"<p>{label}存在系统时钟和程序计时不一致的区间，请核对原批次，谨慎比较耗时。</p>"
             )
         if g.get("released") is False:
-            notices.append(f"<p>{label}批次结束时未确认 USB 已释放。</p>")
+            notices.append(f"<p>{label}批次结束时未确认 HDC 已释放。</p>")
         counts = g.get("counts", {})
         items = [f"{e(LABELS[status])} {e(counts[status])}" for status in LABELS if counts.get(status)]
         if items:

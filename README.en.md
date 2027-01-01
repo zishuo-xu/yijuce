@@ -1,6 +1,6 @@
 # Yijuce · 一句测
 
-Test Xiaoyi on a HarmonyOS phone with one sentence. Yijuce controls the device over USB, checks the reply or screen, and saves a report with evidence and timings.
+Test Xiaoyi on a HarmonyOS phone with one sentence. Yijuce controls the device via USB or a pinned HDC network target, checks the reply or screen, and saves a report with evidence and timings.
 
 [中文](README.md) · [User guide](docs/guide.en.md) · [API reference (Chinese)](API接入与使用.md) · [Examples](examples)
 
@@ -9,6 +9,8 @@ Test Xiaoyi on a HarmonyOS phone with one sentence. Yijuce controls the device o
 ![The Chinese workbench showing two prompts and their checks](docs/workbench.png)
 
 *This preview used a live model and a simulated device connection. Previewing a plan sends no messages to the phone.*
+
+For a [single Word translation](docs/guide.md#验证文档翻译), supply a small synthetic DOCX with `--document`. Xiaoyi receives the file. The configured model checks the source and the locally recognized translation. See [adaptive follow-ups](docs/agent-loop.md) and [blind scoring](docs/guide.md#独立复核一批任务).
 
 ## Run a device test
 

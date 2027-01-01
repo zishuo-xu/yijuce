@@ -16,6 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 import batches
 import cloud
 import intent
+import materials
 import reporting
 from cases import as_run, normalize
 
@@ -239,6 +240,11 @@ def main(argv=None):
         help="从 JSON 文件读取测试目标，可重复传入",
     )
     parser.add_argument("--image", type=pathlib.Path, help="用本地图片作为样图，若未入库将尝试自动导入")
+    parser.add_argument(
+        "--document",
+        type=pathlib.Path,
+        help="本次向小艺提交一份单页 Word 测试文档，识别在本机进行，文字交给所选模型核对",
+    )
     parser.add_argument("--visual", action="store_true")
     parser.add_argument("--request-id", default=uuid.uuid4().hex)
     parser.add_argument(
@@ -267,6 +273,8 @@ def main(argv=None):
         parser.error("--brief 和 --plan-id 仅适用于单条测试。")
     if args.plan_id is not None and (not args.execute or not re.fullmatch("p1_[a-f0-9]{64}", args.plan_id)):
         parser.error("--plan-id 需要有效的预览编号和 --execute。")
+    if args.document and (args.image or args.visual or args.clear_context or args.delete_history):
+        parser.error("--document 不能和样图、视觉上传或清理会话混用。")
     if args.suite and args.image:
         parser.error("批量任务请在各用例中选择样图。")
     if args.csv and (not args.execute or not (args.suite or args.cases and len(args.cases) > 1)):
@@ -288,6 +296,10 @@ def main(argv=None):
 
     results = []
     try:
+        if args.document:
+            value = materials.encode(args.document)
+            if args.execute:
+                session["document"] = value
         if args.suite or (args.cases and len(args.cases) > 1):
             spec = (
                 read_suite(args.suite)

@@ -11,6 +11,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from copy import deepcopy
 from functools import partial
 
+import agency
 import anticipation
 import checkpoints
 import cloud
@@ -23,11 +24,15 @@ import editor
 import foreground
 import grading
 import imagechain
+import inquiry
 import intent
 import jev
 import livefields
+import localprofile
 import localvision
 import modelmeter
+import nativegoals
+import nativework
 import navigator
 import quality
 import recheck
@@ -182,6 +187,8 @@ class Runner:
             self.planner = cloud.adapter(
                 os.environ["XY_MODEL_URL"], os.getenv("XY_MODEL_ID", ""), os.getenv("XY_MODEL_KEY", "")
             )
+        elif self.shared_model:
+            self.planner = localprofile.model()
         self.video = self.env("VIDEO")
         self.video_revision = uuid.uuid4().hex
 
@@ -366,14 +373,13 @@ class Runner:
         if (
             self.planner_fn is not cloud.plan
             or self.app_name != "小艺"
-            or self.planner
-            and self.planner.get("provider") != "opencode-go"
+            or not cloud.compact(self.planner)
             or os.getenv("XY_DISABLE_COMPACT_PLANNING") == "1"
             or any(case.get(k) for k in ("sample", "inputs", "demonstration", "visual", "auto_import"))
         ):
             return None
         task = case["task"]
-        if livefields.requested(task):
+        if livefields.requested(task) or nativegoals.requested(task) or inquiry.parse(task):
             return None
         with self.lock:
             key = (task, ())
@@ -418,7 +424,7 @@ class Runner:
         with self.lock:
             revision = self.planner_revision
             api = self.planner
-        if api and api.get("provider") != "opencode-go":
+        if not cloud.compact(api):
             return 0
         if stop and stop.is_set():
             raise InterruptedError("已停止规划。")
@@ -483,7 +489,7 @@ class Runner:
                 kwargs = {"inputs": inputs.copy()} if inputs else {}
                 raw = (
                     offer.compile()
-                    if offer and offer.literal and (api is None or api.get("provider") == "opencode-go")
+                    if offer and offer.literal and cloud.compact(api)
                     else self.planner_fn(task, api, **kwargs)
                 )
                 plan = cloud.validate(raw, task, self.app_name)
@@ -608,6 +614,7 @@ class Runner:
             if owner != self.batches.active:
                 raise RuntimeError("手机正由批量测试占用。")
             preparation = conversation.options(body)
+            asset = nativework.check_files(body, [body.get("task")])
             inputs = fixed_inputs(body.get("inputs"))
             demo = body.get("demonstration")
             if demo is not None:
@@ -625,6 +632,7 @@ class Runner:
                         data.get(k) != v
                         for k, v in [
                             ("task", body.get("task")),
+                            ("document_sha", asset.sha if asset else None),
                             ("inputs", inputs),
                             ("demonstration", demo),
                             ("sample", body.get("sample", data.get("sample"))),
@@ -681,6 +689,8 @@ class Runner:
                 status="running",
                 timing={},
             )
+            if asset:
+                job["document_sha"] = asset.sha
             if "plan_id" in body:
                 job["plan_id"] = body["plan_id"]
             if demo:
@@ -802,7 +812,7 @@ class Runner:
 
         try:
             log(
-                "复核已生成的计划，同时建立 USB 测试会话" if prepared else "解析任务，同时建立 USB 测试会话"
+                "复核已生成的计划，同时建立 HDC 测试会话" if prepared else "解析任务，同时建立 HDC 测试会话"
             )
             with ThreadPoolExecutor(max_workers=2) as workers:
                 planning = workers.submit(plan)
@@ -823,6 +833,12 @@ class Runner:
             check()
             log("已生成 " + str(len(p["steps"])) + " 个动作 · " + j["connection"]["channel"])
             src = out = attached = turn = a = None
+            if p.get("native"):
+                asset = nativework.check_files(body, [j["task"]])
+                if (asset.sha if asset else None) != j.get("document_sha") or j.get("conversation"):
+                    raise ValueError("当前文档与提请执行的材料不符，或任务包含会话清理。")
+                nativework.run(d, j, f, asset, self.planner, usage, add, start, log)
+                return
             if p.get("screen"):
                 if not d.link or not getattr(d, "screen_reader", None):
                     raise RuntimeError(
@@ -877,7 +893,24 @@ class Runner:
                 )
                 j["navigation"] = []
             inline = {}
-            agenda = control.Agenda(p["steps"], share=navigator.may_share(j["task"], p))
+
+            def decide_live(payload, system=agency.DECIDE):
+                before = clock()
+                try:
+                    return usage.call("route", cloud.ask, system, payload, self.planner)
+                finally:
+                    add("动态决策", clock() - before)
+
+            agenda = control.Agenda(
+                p["steps"],
+                share=navigator.may_share(j["task"], p),
+                resolve=decide_live if p.get("semantic_choice") else None,
+                inquire=(
+                    lambda ev, aim: inquiry.compose(ev, aim, partial(decide_live, system=inquiry.SYSTEM))
+                )
+                if p.get("inquiry")
+                else None,
+            )
             while request := agenda.next(control.Evidence.latest(j["turns"], j["checks"])):
                 check()
                 i = request.index
@@ -1007,6 +1040,8 @@ class Runner:
                     exchange = Exchange(field_adapter or d, message)
                     if field_adapter:
                         exchange.receipt["field_evidence"] = field_adapter.evidence
+                    if step[0] == "inquire" and request.proof:
+                        exchange.receipt["inquiry"] = request.proof
                     if request.alternative is not None:
                         exchange.receipt["choice"] = dict(
                             source=request.source, alternative=request.alternative
@@ -1389,10 +1424,10 @@ class Runner:
                     j["released"] = clean
                     if held:
                         j["connection"]["retained"] = True
-                        j["events"].append("仅为本批次下一条保留 USB 通道，将重新核对设备和界面。")
+                        j["events"].append("仅为本批次下一条保留 HDC 通道，将重新核对设备和界面。")
                     else:
                         if not clean:
-                            j["events"].append("未能确认 USB 测试会话已完全释放。")
+                            j["events"].append("未能确认 HDC 测试会话已完全释放。")
                         add("释放连接", clock() - t)
                 if ticket is not None:
                     ticket.close()

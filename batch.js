@@ -459,7 +459,7 @@ function renderQueue(data) {
       t.total?.n ? "单条总计 P95 " + seconds(t.total.p95) : null,
       measured.length ? "操作最慢 " + seconds(t.interaction?.maximum, 3) : null,
       observed,
-      data.released === false ? "批次结束时未确认 USB 已释放" : null,
+      data.released === false ? "批次结束时未确认 HDC 已释放" : null,
       timingWarning(data),
       usageLine(data.model_usage),
       s.early_matches ? "验收与回复复核并行 " + seconds(s.evidence_overlap) + "（" + s.early_matches + " 轮）" : null,
@@ -476,7 +476,7 @@ function renderQueue(data) {
           " 次"
         : null,
       s.handoffs ? "前台核验 " + s.handoffs + " 次，返回小艺 " + s.returned + " 次" : null,
-      s.reused_connections ? "复用 USB 连接 " + s.reused_connections + " 次" : null,
+      s.reused_connections ? "复用 HDC 连接 " + s.reused_connections + " 次" : null,
       c.skipped ? "未启动 " + c.skipped + " 条" : null,
       session.length ? "每条开始前" + session.join("、") : null,
       data.report_error,
@@ -714,7 +714,7 @@ async function showComparison(base) {
       .filter(([, n]) => n > 0)
       .map(([status, n]) => (labels[status] || status) + " " + n);
     if (detail.length) parts.push(label + " " + detail.join("、") + "。");
-    if (side.released === false) parts.push(label + "批次结束时未确认 USB 已释放。");
+    if (side.released === false) parts.push(label + "批次结束时未确认 HDC 已释放。");
     if (side.clock_gap) parts.push(label + "存在计时差异，请核对原批次的系统时钟和程序计时。");
     if (side.model_usage?.calls) parts.push(label + " " + usageLine(side.model_usage) + "。");
     if (side.continuations?.length)

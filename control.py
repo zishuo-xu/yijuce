@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+import agency
 import supervision
 
 
@@ -40,8 +41,8 @@ class Evidence:
         )
 
 
-def choose(step, evidence):
-    """Exact whole observations only. No interpolation or execution of a reply."""
+def choose(step, evidence, *, resolve=None):
+    """Only the original goal may opt in to resolving nonliteral alternatives."""
     if (
         not evidence
         or not evidence.observed
@@ -54,6 +55,16 @@ def choose(step, evidence):
         or len(step) % 2 == 0
     ):
         return None
+    if resolve is not None:
+        if len(evidence.value) > 1800 or len(set(step[1::2])) != len(step[1::2]):
+            return None
+        return agency.select(
+            "根据完整回复选择唯一语义相符的条件。拒绝含糊、并列、否定或只提到某个词的情况。",
+            "语义分支",
+            step[1::2],
+            dict(answer=evidence.value),
+            resolve,
+        )
     matches = [i for i, expected in enumerate(step[1::2]) if evidence.value == expected]
     return matches[0] if len(matches) == 1 else None
 
@@ -90,7 +101,9 @@ class Agenda:
     adjacent independent read goals can share a current, checked proof.
     """
 
-    def __init__(self, steps, *, share=False):
+    def __init__(self, steps, *, share=False, resolve=None, inquire=None):
+        self.inquire = inquire
+        self.resolve = resolve
         self.program = tuple(tuple(step) for step in steps)
         self.share = share
         self.pos = 0
@@ -110,8 +123,22 @@ class Agenda:
         i = self.pos
         step = self.program[i]
         op = step[0]
-        if op == "choose":
-            choice = choose(step, evidence)
+        if op == "inquire":
+            new = self.inquire(evidence, step[1]) if self.inquire else None
+            if new:
+                q, proof = new
+                action = Decision(
+                    i,
+                    "type",
+                    (q,),
+                    "根据首轮实际答复生成一个有原文依据的追问。",
+                    source=evidence.source,
+                    proof=proof,
+                )
+            else:
+                action = Decision(i, "stop", (), "未取得真实、可核对且安全的追问，未追加发送。")
+        elif op == "choose":
+            choice = choose(step, evidence, resolve=self.resolve)
             if choice is None:
                 action = Decision(i, "stop", (), "上一轮没有唯一匹配的已验收回复，未发送追问。")
             else:

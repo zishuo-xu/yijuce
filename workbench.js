@@ -175,7 +175,7 @@ function setupView() {
   }
   txt(
     "phoneStep",
-    connected ? "USB 已连接。解锁手机并打开小艺对话。" : "开启 USB 调试，用数据线连接 Mac 并授权。",
+    connected ? "HDC 已连接。解锁手机并打开小艺对话。" : "用 USB 或远程调试连接 HDC，确认手机已授权。",
   );
   txt("modelStep", available ? "已选择 " + state.planner + "。" : "点「测试连接」核对任务规划和识图能力。");
   txt("guideModel", available ? "检查模型" : "配置模型");
@@ -238,7 +238,7 @@ function setupView() {
   $("modelInfo").className = "badge " + (available ? "pass" : "");
   txt("modelInfo", available ? "已配置" : needsModel ? "待配置" : "检查中");
   $("phoneInfo").className = "badge " + (connected ? "pass" : "");
-  txt("phoneInfo", connected ? "USB 已连接" : "未连接");
+  txt("phoneInfo", connected ? "HDC 已连接" : "未连接");
   txt("connectDetail", connected ? "已检测到一台设备。" : $("device").title || "请检查 HDC 和手机授权。");
   $("connect").title = $("connectDetail").textContent;
   $("run").title = $("run").disabled ? hint : "运行测试 · ⌘ Enter";

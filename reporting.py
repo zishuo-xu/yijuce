@@ -16,6 +16,7 @@ STATUS = {
 }
 NAMES = {
     "open": "打开",
+    "objective": "根据现场选择验证工具",
     "seek": "动态查找同屏控件",
     "inspect": "进入页面并查找",
     "agent": "进入智能体",
@@ -23,6 +24,7 @@ NAMES = {
     "attach": "选择样图",
     "type": "输入",
     "choose": "按上一轮完整回复选择追问",
+    "inquire": "依据本轮实际回答生成一次追问",
     "submit": "发送并观察",
     "verify": "验收",
     "tap": "点击",
@@ -300,7 +302,7 @@ def render(f, j):
         adjustments = "<h2>执行中的判断</h2><ul>" + adjustments + "</ul>"
     if j.get("released") is False:
         subheading += (
-            '<div class="caution">本轮已停止，USB 测试会话释放未确认。请检查连接，不要直接重发。</div>'
+            '<div class="caution">本轮已停止，HDC 测试会话释放未确认。请检查连接，不要直接重发。</div>'
         )
     if gap := clock_note(j):
         subheading += '<div class="caution">' + e(gap) + "</div>"
@@ -478,7 +480,7 @@ def batch_html(batch, load):
         f"已确认发送 {sums['sent']} 次",
         f"未确认发送 {sums['unconfirmed']} 次",
         f"积分回执合计 {sums['credits']} 分",
-        f"复用 USB 连接 {sums['reused_connections']} 次",
+        f"复用 HDC 连接 {sums['reused_connections']} 次",
     ]
     if batch.get("decision", {}).get("mode") == "hybrid":
         role = "仅选路" if batch["decision"].get("scope") == "route" else "选路与首判"
@@ -650,4 +652,34 @@ def route_html(job):
             + "".join(items)
             + "</div>"
         )
+    if loop := job.get("loop"):
+        lines = []
+        labels = {
+            "executed": "已执行",
+            "stale": "页面变化，已撤销决策",
+            "pending": "未确认",
+            "abstain": "停止",
+        }
+        for n, event in enumerate(loop.get("trace", []), 1):
+            how = "模型选择" if event.get("source") == "model" else "本机执行"
+            label = event.get("title") or "不采取动作"
+            verdict = labels.get(event.get("outcome"), "未执行")
+            lines.append(
+                f"<p>{n:02}　{e(event.get('at', ''))} · {how}　{e(label)}　<small>{verdict}</small></p>"
+            )
+        if loop.get("reason"):
+            lines.append(f"<p>{e(loop['reason'])}</p>")
+        sections.append('<div class="dialog"><h3>操作与纠错</h3>' + "".join(lines) + "</div>")
+        proof = job.get("native_evidence", {})
+        if proof.get("formats"):
+            sections.append("<p>格式说明　" + e(proof["formats"]) + "</p>")
+        if proof.get("sha"):
+            facts = [
+                f"<p>样文档　{e(proof.get('file', ''))} · SHA-256 {e(proof['sha'])}</p>",
+                f"<p>译文取证 {len(proof.get('frames', []))} 帧 · 分区复核 {len(proof.get('corrections', []))} 项</p>",
+            ]
+            for key, title in (("original", "原文"), ("lines", "译文识读")):
+                text = "<br>".join(e(line) for line in proof.get(key, []))
+                facts.append(f"<h4>{title}</h4><div>{text}</div>")
+            sections.append('<div class="dialog"><h3>本机取证</h3>' + "".join(facts) + "</div>")
     return "".join(sections)
