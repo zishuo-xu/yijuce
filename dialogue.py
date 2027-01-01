@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+import branches
 import foreground
 import output_rules
 import screenreader
@@ -61,6 +62,16 @@ _EXACT = re.compile(
     + r"\s*[：:]?\s*(?P<value>“[^”]+”|「[^」]+」|‘[^’]+’|『[^』]+』)\s*[。.]?$"
 )
 _PUNCT = " ，。！？；、,;.!?：:\t"
+_SIMPLE_CHECK = re.compile(
+    r"(?:请|然后|并|再)?(?:核对|检查|验收|验证|判断|核验)(?:一下)?"
+    r"(?:答复|结果|答案|计算|算式|算术|计算结果|数值)?(?:是否|对不对)?(?:正确|准确|无误)?[。！？.!?]?"
+)
+
+
+def basic_check(text):
+    return bool(_SIMPLE_CHECK.fullmatch(text))
+
+
 _CRITERION = "按测试者的原始目标和本轮实际问题，独立求解并检查所有要求。"
 
 
@@ -120,7 +131,7 @@ def propose(task):
         explicit = output_rules.literal(task)
         literal = (
             len(questions) == 1
-            and explicit == questions[0]
+            and (explicit == questions[0] or (not explicit and basic_check(suffix)))
             and bool(
                 re.search(
                     r"答|复述|回复|返回|计算|翻译|输出|解释|只写|改写|提取|列出|拼接|写出", questions[0]
@@ -152,6 +163,78 @@ def propose(task):
     ):
         return None
     return Proposal(task, tuple(questions), tuple(sources), suffix, literal)
+
+
+# A quoted question and its complete, quoted alternatives already specify
+# all input boundaries. Do not ask a planner to reconstruct those strings.
+@dataclass(frozen=True)
+class Alternative:
+    goal: str
+    first: str
+    literal: bool = True
+
+    def compile(self):
+        return dict(
+            scope="reply",
+            steps=[
+                ["open", "小艺"],
+                ["type", self.first],
+                ["submit", "text"],
+                ["verify", "semantic", _CRITERION],
+                ["choose"],
+                ["submit", "text"],
+                ["verify", "semantic", _CRITERION],
+            ],
+        )
+
+
+def alternatives(task):
+    if not isinstance(task, str) or not 1 <= len(task) <= 720 or "\n" in task:
+        return None
+    try:
+        choices = branches.parse(task)
+    except ValueError:
+        return None
+    if not choices or foreground.requested(task) or screenreader.requested(task):
+        return None
+    start = _BEGIN.match(task.strip())
+    if not start or not re.search("问|提问|请教|输入|发送|说", start[0]):
+        return None
+    rest = task.strip()[start.end() :]
+    quoted = _QUOTED.match(rest)
+    if not quoted:
+        return None
+    question = quoted[0][1:-1]
+    if not question or question.strip() != question or len(question) > 420:
+        return None
+    suffix = rest[quoted.end() :].lstrip(_PUNCT + ".。")
+    for choice in choices:
+        if (
+            not suffix.startswith(choice.source)
+            or any(_OTHER.search(t) for t in (question, choice.when, choice.message))
+            or re.search(r"不要|不再|无需|不许|不能|别|不必|不准", choice.source.split(choice.when, 1)[0])
+        ):
+            return None
+        suffix = suffix[len(choice.source) :].lstrip(_PUNCT + ".。")
+    # Extra actions, exceptions, or material outside the quoted instructions
+    # must be interpreted by the regular planner. A pure judgement stays local.
+    suffix = branches.without_stop(suffix).strip(_PUNCT + ".。")
+    # Only a verification clause remains. Mentioning the result of a
+    # follow-up is distinct from asking for another turn.
+    clause = re.sub(
+        r"^(?:按|根据|依照)(?:实际|本轮|首轮|上一轮)?(?:选择|回复|回答|结果|分支)[，, ]*", "", suffix
+    )
+    clause = re.sub(r"^只(?=检查|验证|核对|核验|验收)", "", clause)
+    clause = re.sub(r"追问(?=的?(?:结果|回复|回答|内容|答案))", "", clause)
+    if suffix and (
+        not _SUFFIX.match(clause)
+        or _EXTRA.search(clause)
+        or _OTHER.search(clause)
+        or _QUOTED.search(clause)
+        or re.search(r"说|然后|再去|并问|切到|尝试|点击|否则|执行|再发|再来|接着|不发", clause)
+    ):
+        return None
+    return Alternative(task, question)
 
 
 def approvals(proposals, ask, api):

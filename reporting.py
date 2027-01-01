@@ -73,6 +73,10 @@ def sensor_line(s):
         f"局部查询 {read('queries')} 次 / {read('query_ms') / 1000:.2f} s",
         f"窗口查询 {read('window_ms') / 1000:.2f} s",
     ]
+    if read("probe_reads"):
+        notes.append(
+            f"焦点快查命中 {read('probe_matches')}/{read('probe_reads')} 次，用时 {read('probe_ms') / 1000:.2f} s"
+        )
     if read("fast_fields"):
         notes.append(f"快速核对输入框 {read('fast_fields')} 次")
     for key, label in (
@@ -224,6 +228,11 @@ def render(f, j):
         if c
         else ""
     )
+    early = [t["early_grade"] for t in j.get("turns", []) if t.get("early_grade")]
+    if early:
+        overlap += f" 验收与复核回复重叠 {sum(v.get('overlap', 0) for v in early):.2f} s，仅将剩余等待计入验收耗时。"
+        if not all(v.get("matched") for v in early):
+            overlap += " 回复证据变化时已放弃预判。"
     if p.get("navigation") and not j.get("turns"):
         overlap = "操作包含读屏、点击、取证和返回。动态决策单列模型选路时间。"
     note = "基于对话预览，无法验证导出原图的像素细节。" if pictures else ""
@@ -436,6 +445,10 @@ def batch_html(batch, load):
         keys.append("混合决策 · Jev · " + role + " · " + batch["decision"]["model"])
     if batch.get("model_usage", {}).get("calls"):
         keys.append(modelmeter.describe(batch["model_usage"]))
+    if sums.get("early_matches") or sums.get("early_discards"):
+        keys.append(
+            f"确认回复期间并行验收 {sums.get('early_matches', 0)} 轮，重叠 {sums.get('evidence_overlap', 0):.2f} s，放弃 {sums.get('early_discards', 0)} 轮预判。"
+        )
     if sums.get("grade_overlap"):
         keys.append(f"末轮验收与后续任务重叠 {sums['grade_overlap']:.2f} s，逐条耗时不可直接相加。")
     if sums.get("sensing"):

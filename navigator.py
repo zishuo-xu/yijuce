@@ -158,6 +158,60 @@ def separate_checks(raw, task):
     return {**raw, "steps": steps[:n] + [["seek", x] for x in goal[1:]] + steps[n + 1 :]}
 
 
+def _named_inspection(task, goals):
+    """Bind a named parent and its children without requiring a word for 'page'."""
+    if len(goals) != 1 or goals[0][0] != "inspect" or len(goals[0]) < 3:
+        return False
+    scope = ASK_AFTER.split(task, maxsplit=1)[0]
+    if NON_UI.search(scope) or DENIED_ENTRY.search(scope):
+        return False
+    names = goals[0][1:]
+    quoted = list(QUOTED.finditer(scope))
+    if [m[1] for m in quoted] != names:
+        return False
+    prefix = scope[: quoted[0].start()]
+    middle = scope[quoted[0].end() : quoted[1].start()]
+    return bool(
+        re.search(ENTRY + r"(?:小艺的|小艺|名为|叫做|一下|的|\s)*$", prefix)
+        and re.fullmatch(
+            r"[，,。；;\s]*(?:请|再|只|仅|帮我|随后|然后|并|进去后|进入后){0,5}"
+            r"(?:检查|查找|查看|看看|核实|核对|确认|观察)(?:一下|有无|有没有|是否有|\s)*",
+            middle,
+        )
+    )
+
+
+def _unsafe_navigation(task, steps):
+    """A literal follow-up may mention a domain. Never ignore a command or a location."""
+    hits = list(UNSAFE_INTENT.finditer(task))
+    if not hits:
+        return False
+    # An exact, delimited question after the navigation is the only place
+    # where 'in <term> terminology' cannot be an instruction to navigate.
+    follow = ASK_AFTER.search(task)
+    if follow is None:
+        return True
+    question = QUOTED.match(task, follow.end())
+    if (
+        question is None
+        or not re.search(r"[？?]", question[1])
+        or [s for s in steps if s[0] == "type"] != [["type", question[1]]]
+    ):
+        return True
+    for m in hits:
+        if (
+            m.start() < question.start(1)
+            or m.end() > question.end(1)
+            or m[0][0] not in ("从", "在")
+            or not re.match(
+                r"(?:这个词|一词|(?:专业|技术|行业)?(?:术语|语境|用语|词汇)(?:中|下|里|的|[，,]))",
+                task[m.end() : question.end(1)],
+            )
+        ):
+            return True
+    return False
+
+
 def validate_goals(steps, task, app_name, *, message_scope=None):
     """Guard an observation, never infer a new message or action from page content."""
     if not all(isinstance(s, list) and s and all(isinstance(x, str) for x in s) for s in steps):
@@ -200,8 +254,8 @@ def validate_goals(steps, task, app_name, *, message_scope=None):
         app_name != "小艺"
         or len(goals) > 4
         or limited
-        or not wants_view(intent)
-        or UNSAFE_INTENT.search(task)
+        or not (wants_view(intent) or _named_inspection(task, goals))
+        or _unsafe_navigation(task, steps)
         or any(v not in OPS | {"open", "type", "submit", "verify", "visible", "absent"} for v in actions)
         or any(s[0] == "submit" and s != ["submit", "text"] for s in steps)
     ):
@@ -614,6 +668,18 @@ class Ranking:
         self.signature = (view.key, surface.key_for(payload))
         self.future = self.pool.submit(self._compute, self.choose, payload)
         return True
+
+    def locally_ranked(self, view):
+        # Re-resolve a first hop from current candidates, never from a result.
+        if self.epoch != self.book.epoch or not view.base or view.overlapping or view.hits:
+            return False
+        options = [c for c in view.choices if c.name not in self.targets]
+        if self.inside and sum(c.name == self.inside for c in options) == 1:
+            return True
+        goal = surface.key_for([self.inside, sorted(self.targets)])
+        return bool(
+            remembered(self.book, view.key, goal, [self.inside] if self.inside else self.targets, options)
+        )
 
     def matches(self, view, payload, book):
         return (

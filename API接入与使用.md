@@ -141,6 +141,12 @@ while True:
 
 每个全新任务应使用新的 request_id，限定 8 至 96 位字母、数字、短横线或下划线。一次请求超时时复用原编号，保留历史记录期间重复的同一请求会返回原任务，不会再次操作手机。不同请求复用编号或手机忙时返回 409。若不确定指令是否已经发出，请先查看运行记录，避免重复消耗积分。
 
+### 智能体页面的只读核查
+
+输入「进入『小艺翻译』智能体，核对『文本翻译』和『同声传译』是否同屏，再返回普通对话。」时，预览的 `steps` 只需要 `open` 与 `inspect` 两项，`destination` 是目标智能体名称。调用方继续提交自然语言目标。发送上限与出图上限都可以设为 0。
+
+`navigation[].method` 为 `destination` 时，`version` 为 2。查看 `trace` 了解实际经过的页面，`samples` 包含同一目标页上两次独立核查，`restored` 表示已重新核对普通对话。未进入、只看到中间标题、缺少要求的控件或未确认返回均不能判通过。这类目标不支持清理对话、直接按功能键或附带发送指令。
+
 ## 验收与计时边界
 
 - 对话以实际发送的原文和新出现的消息标识为锚点。只提取本轮回答的内容区，排除推荐卡片，并要求出现结束控件和连续两次稳定的文本。回复很长、卡片结构变化或界面切换时可能无法确认，软件会停止，不重发。
@@ -381,3 +387,23 @@ print(client.call("state")["planner"])
 - 单轮语义判断的 `format_check.kind` 可包含 `lines`、`sentences`、`keys`、`value_type`。`source` 为用户要求的连续原文，`detail` 说明发现的冲突。缺少这条记录不说明结构已通过。复核时请保留首次输出，另记复核结果。
 
 0.10.1 的 `navigation[].return_observations` 可能包含 `parent`、`previous`、`overlap`、`other`，分别表示观察到预期父页面、未完成切换、页面重叠和其他页面。只有核对完整返回路径后才能确认恢复成功。因异常中断的设备操作可带 `trace[].interrupted=true` 与实际花费的 `seconds`。批次接续仍只包括未启动项。
+
+## 0.13 预判、焦点与传输
+
+原有请求格式和验收状态保持兼容。新字段按实际启用的路径返回，读取旧报告时请允许这些字段缺失。
+
+| 字段 | 解释 |
+| --- | --- |
+| `turns[].early_grade.matched` | 提前判定是否与本轮最终证据一致。为假时不采用提前结果，仍记录已发出的模型调用。 |
+| `turns[].early_grade.elapsed`、`overlap` | 采用的判定实际运行了多少秒，其中多少秒与设备取证重叠。 |
+| `items[].early_matches`、`early_discards`、`evidence_overlap` | 每项采用次数、丢弃次数以及与取证重叠的秒数。批次 `summary` 汇总这三个量。 |
+| `sensing.probe_lookup_ms`、`probe_reads`、`probe_matches`、`probe_ms` | 同一 USB 会话获取引用的耗时、读取次数、成功验证次数和读取累计毫秒。 |
+
+`grade_overlap` 表示当前任务的末轮验收与后续任务并行，和本条取证重叠的含义不同。两项都是诊断数据。整批耗时已经计入并发带来的收益，不能重复相减。
+
+以下环境变量均在启动前设为 `1` 生效。
+
+- `XY_DISABLE_EARLY_GRADE` 让语义判定等待最终回执。设置 `XY_DISABLE_PARALLEL_GRADE=1` 也会禁用提前判定。
+- `XY_DISABLE_FIELD_PROBE` 停用输入框引用快查，保留常规的窗口和焦点验证。
+- `XY_DISABLE_BRIEF_VERDICT` 恢复常规判定输出格式。精简模式下模型仍需返回范围、原文证据、理由与逐项检查，测试台据此合成状态。
+- `XY_DISABLE_HTTP_REUSE` 停用内置 OpenCode Go 接口的 HTTPS 空闲连接复用。连接池按进程保存，目标受限，响应读取不完整时关闭连接。

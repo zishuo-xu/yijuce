@@ -1,15 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="840" height="637" viewBox="0 0 840 637" role="img" aria-labelledby="ttl desc">
-<title id="ttl">一句测 · 目标架构</title>
-<desc id="desc">用户给出目标与验收标准，Agent 规划，执行器检查授权与额度。通用操作通过小艺和设备适配层取得本轮证据。验收器按原始判据核对并出报告。虚线表示计划扩展的重规划能力。</desc>
+<title id="ttl">一句测 · 执行架构</title>
+<desc id="desc">用户给出目标与验收标准，执行引擎按需调用模型，执行器检查授权与额度。通用操作通过小艺和设备适配层取得本轮证据。验收器按原始判据核对并出报告。虚线表示根据新观测重新选择可用路径。</desc>
 <style>text{font-family:"PingFang SC","Heiti SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;fill:#17293f;font-size:14px} .name{font-size:16px;font-weight:600}.bus{font-size:13px}.sub{fill:#486078;font-size:13px}.top{font-size:22px;font-weight:600}</style>
 <rect width="840" height="637" rx="16" fill="#ffffff"/>
-<text class="top" x="37" y="43">一句测 · 目标架构</text>
+<text class="top" x="37" y="43">一句测 · 执行架构</text>
 <path d="M332 37h24" stroke="#285dbe" stroke-width="2"/>
 <text class="bus" x="363" y="42">任务与调用</text>
 <path d="M462 37h24" stroke="#087769" stroke-width="2"/>
 <text class="bus" x="493" y="42">观测与验收</text>
 <path d="M590 37h24" stroke="#087769" stroke-width="2" stroke-dasharray="4 4"/>
-<text class="bus" x="623" y="42">后续扩展 · 动态改计划</text>
+<text class="bus" x="623" y="42">按需重新选路</text>
 <path d="M37 66H803" stroke="#d5deea"/>
 <g transform="translate(24 85)">
 <defs>
@@ -33,7 +33,7 @@
 <path d="M662.112 141V189" stroke="#285dbe" stroke-width="1.4" fill="none" marker-end="url(#yjheada)"/>
 <text text-anchor="start" x="672.112" y="169" class="bus">授权调用</text>
 <path d="M396 189V141" stroke="#087769" stroke-width="1.4" fill="none" marker-end="url(#yjheadb)" stroke-dasharray="4 4"/>
-<text text-anchor="start" x="406" y="169" class="bus">按需重规划</text>
+<text text-anchor="start" x="406" y="169" class="bus">复核下一步</text>
 <path d="M129.888 330V373" stroke="#087769" stroke-width="1.4" fill="none" marker-end="url(#yjheadb)"/>
 <text text-anchor="start" x="139.888" y="355.5" class="bus">结论</text>
 <path d="M656.112 330V373" stroke="#285dbe" stroke-width="1.4" fill="none" marker-end="url(#yjheada)"/>
@@ -54,7 +54,7 @@
 </g>
 </g>
 <text text-anchor="middle" x="129.888" y="110" class="name">目标与验收标准</text>
-<text text-anchor="middle" x="129.888" y="130" class="sub">工作台 · 命令行 · API</text>
+<text text-anchor="middle" x="129.888" y="130" class="sub">一句话 · 通过条件</text>
 <g transform="translate(396 49) scale(1)">
 <g transform="matrix(1 .23 -.47 .72 -34 -41)">
 <path d="M0 79h105l1.9 3.4H1.9Z M105 0l1.9 3.4v79l-1.9 -3.4Z" stroke="#53647b" stroke-width="0.85" fill="#f1f4f7" />
@@ -70,8 +70,8 @@
 <path d="M84 17h8" stroke="#285dbe" stroke-width="1.6" fill="none" />
 </g>
 </g>
-<text text-anchor="middle" x="396" y="110" class="name">测试 Agent</text>
-<text text-anchor="middle" x="396" y="130" class="sub">内置规划 · 路径选择</text>
+<text text-anchor="middle" x="396" y="110" class="name">任务规划</text>
+<text text-anchor="middle" x="396" y="130" class="sub">解析目标 · 选择路径</text>
 <g transform="translate(662.112 49) scale(1)">
 <g transform="matrix(1 .23 -.47 .72 -36 -40)">
 <path d="M0 74h106l1.9 3.4H1.9Z M106 0l1.9 3.4v74l-1.9 -3.4Z" stroke="#53647b" stroke-width="0.85" fill="#f1f4f7" />
@@ -93,7 +93,7 @@
 <circle cx="86" cy="58" r="3.8" stroke="#285dbe" fill="#ffffff" stroke-width="1.2"/>
 </g>
 </g>
-<text text-anchor="middle" x="662.112" y="110" class="name">受控执行器</text>
+<text text-anchor="middle" x="662.112" y="110" class="name">执行引擎</text>
 <text text-anchor="middle" x="662.112" y="130" class="sub">权限 · 额度 · 防重复</text>
 <g transform="translate(662.112 241) scale(1)">
 <g transform="matrix(1 .23 -.47 .72 -40 -39)">

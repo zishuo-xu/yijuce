@@ -171,6 +171,76 @@ def _object_rule(goal, answer):
     return None
 
 
+# A positive, stand-alone *final* output contract. Count glyphs only for
+# alphabets where a character is unambiguous. Keep source material, ranges,
+# examples, optional forms and mixed formats in the semantic path.
+_WIDTH = re.compile(
+    r"(?:请|务必|最终|严格|本轮|要求|请你){0,3}(?:只|仅)(?:能|准|需|可)?"
+    r"(?P<verb>给出|输出|回复|写出|返回|回答|给|写|答|用|以)\s*"
+    r"(?P<n>[1-9][0-9]?|[一二两三四五六七八九十])\s*(?:个|位)\s*"
+    r"(?P<kind>(?:阿拉伯|纯)?数字|(?:大写|小写)?(?:英文|英语)字母|汉字)"
+    r"(?P<target>(?:表示|给出|写出|作答|回答|输出|回复|呈现|显示|返回)(?:[\u3400-\u9fff]{0,8})?)?"
+)
+_WIDTH_TYPES = {
+    "数字": r"[0-9]",
+    "英文字母": r"[A-Za-z]",
+    "大写英文字母": r"[A-Z]",
+    "小写英文字母": r"[a-z]",
+    "汉字": r"[\u3400-\u4dbf\u4e00-\u9fff]",
+}
+
+
+def fixed_width(goal):
+    if not isinstance(goal, str) or not 1 <= len(goal) <= 1200:
+        return None
+    masked = output_rules._QUOTES.sub(lambda m: "□" * len(m[0]), goal)
+    if (
+        _OPT.search(masked)
+        or _EXTRA.search(masked)
+        or output_rules._MATERIAL.search(masked)
+        or re.search(
+            r"比如|例句|先给|多行|翻译这|格式示范|假如|要是|条件是|要不要|不应|假定|第[二三四2-4]轮|再问|追问|可以|也要|另给|而且|分别",
+            masked,
+        )
+    ):
+        return None
+    clause = re.split(r"[，,。！？!?；;\n]", masked.strip().rstrip("。.!！ \t"))[-1].strip()
+    match = _WIDTH.fullmatch(clause)
+    if not match or clause not in goal:
+        return None
+    target = match["target"] or ""
+    if (match["verb"] in ("用", "以")) != bool(target) or re.search(
+        r"以及|附|加|然后|并|再|如何|的|为例|其中|不|每|各|前缀|后缀|部分|第|和|与|可", target
+    ):
+        return None
+    raw = match["n"]
+    n = int(raw) if raw.isascii() else _NUM[raw]
+    kind = match["kind"].replace("阿拉伯", "").replace("纯", "").replace("英语", "英文")
+    if kind not in _WIDTH_TYPES or n > 64:
+        return None
+    return clause, n, kind
+
+
+def width_violation(goal, answer):
+    rule = fixed_width(goal)
+    if not rule or not isinstance(answer, str) or not 1 <= len(answer) <= 65536:
+        return None
+    source, n, kind = rule
+    value = answer.strip()
+    if re.fullmatch(_WIDTH_TYPES[kind] + "{" + str(n) + "}", value):
+        return None
+    # Delegate alternative decimal scripts and uncommon Han characters.
+    if (
+        kind == "数字"
+        and not value.isascii()
+        and (value.isdecimal() or re.fullmatch(r"[〇零一二三四五六七八九十百千万两]+", value))
+    ):
+        return None
+    if kind == "汉字" and any(ord(c) > 0xFFFF or 0xF900 <= ord(c) <= 0xFAFF for c in value):
+        return None
+    return _failure("width", source, f"整条回复只能包含 {n} 个{kind}，实收 {len(value)} 个字符。")
+
+
 def violation(task, answer):
     if (
         not isinstance(task, str)
@@ -184,6 +254,8 @@ def violation(task, answer):
     masked = output_rules._MATERIAL.split(masked, maxsplit=1)[0]
     if re.search(r"比如|示例|例如|如果|否则|假如|任选|可选|要是|只需复述原文|逐句翻译|每条要求", masked):
         return None
+    if invalid := width_violation(task, answer):
+        return invalid
     rule = _count_rule(masked)
     if rule:
         source, n, lines = rule

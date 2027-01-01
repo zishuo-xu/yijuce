@@ -58,9 +58,24 @@ _OBJECT_LIMIT = re.compile(
 )
 
 
+# Destination-qualified restrictions do not change the host's own input policy.
+# Require a complete negative clause and check any named destination below.
+_NO_FURTHER_ACTION = re.compile(
+    r"[，,。；;]"
+    + _NEGATION
+    + rf"在(?P<where>{_NAMES}|(?:该|此|目标)(?:应用|软件|界面))(?:中|里|内)"
+    + r"(?:进行|执行|做)(?:任何|别的|其他|其余|额外)(?:的)?操作[。.!！]?$"
+)
+
+
 def _launch_request(task):
     text = re.sub(r"\s+", "", task)
-    match = _LAST_LIMIT.search(text) or _DESTINATION_LIMIT.search(text) or _OBJECT_LIMIT.search(text)
+    match = (
+        _LAST_LIMIT.search(text)
+        or _DESTINATION_LIMIT.search(text)
+        or _OBJECT_LIMIT.search(text)
+        or _NO_FURTHER_ACTION.search(text)
+    )
     if match:
         before = text[: match.start()]
         launch = re.search(_ACTION, before, re.I)
@@ -175,6 +190,14 @@ def covers_only_focus(task, target):
     # imperative is not a request to verify the first transition.
     if re.search(r"(?:再|另|再次|重新|接着|然后|并)(?:请|让|帮我|小艺)*" + _ACTION, rest):
         return False
+    # Only live window ownership has a witness. A claim about the
+    # application's category, publisher or content must remain unsupported.
+    subject = r"(?:前台(?:应用|窗口)?|焦点(?:窗口)?|活动窗口|获焦窗口)"
+    rest = re.sub(
+        subject + r"(?:都|均)?(?:归属于|归属|属于)" + re.escape(target) + r"(?=[，,。.!！?？、：:；;]|$)",
+        "焦点",
+        rest,
+    )
     pos = 0
     while pos < len(rest):
         if rest.startswith(target, pos):

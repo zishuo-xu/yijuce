@@ -18,7 +18,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from PIL import Image, ImageOps
+from PIL import Image, ImageChops, ImageOps
 
 import singleframe
 import surface
@@ -452,6 +452,73 @@ def _reply_identity(page, prompt, old, receipt):
     return ("attached", q["id"], host, parents)
 
 
+def _ink_box(im):
+    """Reduce excessive margins within a single, high-contrast reply line only."""
+    if not 24 <= im.height <= 220 or not 4 * im.height <= im.width <= 4096:
+        return None
+    gray = im.convert("L")
+    base = gray.getpixel((0, 0))
+    contrast = ImageChops.difference(gray, Image.new("L", im.size, base))
+    if contrast.getextrema()[1] < 90:
+        return None
+    box = contrast.point([0] * 25 + [255] * 231).getbbox()
+    if not box:
+        return None
+    left, top, right, bottom = box
+    w, h = right - left, bottom - top
+    if not (12 <= h <= 170 and 3 <= w <= min(im.width // 2, h * 10)):
+        return None
+    if min(top, im.height - bottom, left, im.width - right) < 1:
+        return None
+    margin = max(8, h // 3)
+    return (
+        max(0, left - margin),
+        max(0, top - margin),
+        min(im.width, right + margin),
+        min(im.height, bottom + margin),
+    )
+
+
+def reply_pixels(im, *, latin=False):
+    """Corroborate sparse text in the same private crop. No expected string is supplied."""
+    data = pixels(im, latin=latin)
+    if data:
+        if len(data) != 1 or valid_item(data[0], im.size):
+            return data
+        item = data[0]
+        if not (
+            isinstance(item, dict)
+            and valid_box(item.get("bounds"), im.size)
+            and isinstance(item.get("text"), str)
+            and item["text"].strip()
+            and type(item.get("confidence")) in (float, int)
+            and 0.2 <= item["confidence"] < 0.70
+        ):
+            return data
+    if (box := _ink_box(im)) is None:
+        return data
+    tile = im.crop(box)
+    try:
+        observed = _scan_once(tile, latin=latin)
+    except RuntimeError:
+        return data
+    if len(observed) != 1 or not valid_item(observed[0], tile.size):
+        return data
+    item = observed[0]
+    x, y, r, b = item["bounds"]
+    translated = [x + box[0], y + box[1], r + box[0], b + box[1]]
+    if data:
+        if canonical(data[0]["text"]) != canonical(item["text"]):
+            return data
+        a, c, d, e = data[0]["bounds"]
+        x1, y1, x2, y2 = translated
+        overlap = max(0, min(d, x2) - max(a, x1)) * max(0, min(e, y2) - max(c, y1))
+        union = (d - a) * (e - c) + (x2 - x1) * (y2 - y1) - overlap
+        if union <= 0 or overlap / union < 0.65:
+            return data
+    return [dict(item, bounds=translated)]
+
+
 def proof_of_reply(driver, page, prompt, old, answer, scan=None, *, receipt=None):
     """At most two bounded, read-only exposures before a single verdict.
 
@@ -501,7 +568,7 @@ def proof_of_reply(driver, page, prompt, old, answer, scan=None, *, receipt=None
                     return None, None
                 cropped = frame.crop(rect)
                 # Only the character set selects the script. No expected word is sent to Vision.
-                data = scan(cropped) if scan else pixels(cropped, latin=answer.isascii())
+                data = scan(cropped) if scan else reply_pixels(cropped, latin=answer.isascii())
                 return data, cropped.size
 
             (data, size), after = checked_capture(driver, analyze, driver.page)

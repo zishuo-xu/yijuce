@@ -9,6 +9,7 @@ from pathlib import Path
 import checkpoints
 import cloud
 import control
+import destinations
 import foreground
 import imagechain
 import lineage
@@ -135,6 +136,35 @@ def evaluate(folder, *, semantic=False, planner=None, vision=None, shared_model=
                 **unsure("条件分支与原始目标不符。"),
                 "seconds": round(time.monotonic() - start, 4),
             }
+    visit = destinations.plan(j.get("task", ""), steps)
+    scoped = destinations.requests_entry(j.get("task", ""))
+    if any(s[0] == "agent" for s in steps):
+        # Legacy image plans may omit the summary field. Only a valid, explicitly
+        # scoped action can provide identity, never an arbitrary metadata flag.
+        try:
+            canonical = cloud.validate(j["plan"], j["task"])
+            if canonical["steps"] != steps or not canonical.get("agent"):
+                raise ValueError
+            scoped = False
+        except (KeyError, TypeError, ValueError):
+            return {
+                **evidence,
+                **unsure("智能体操作与原始任务不符。"),
+                "seconds": round(time.monotonic() - start, 4),
+            }
+    if visit or scoped or j.get("plan", {}).get("destination"):
+        if (
+            not visit
+            or visit != j.get("plan")
+            or observed
+            or not isinstance(j.get("navigation"), list)
+            or len(j["navigation"]) != 1
+        ):
+            return {
+                **evidence,
+                **unsure("智能体核对与原任务或动作记录不对应。"),
+                "seconds": round(time.monotonic() - start, 4),
+            }
     planned_turns = sum(step[0] == "submit" for step in steps)
     # Older agent plans kept the explicit action without a separate summary field.
     ordinary_pair = j.get("plan", {}).get("context_image") and not any(step[0] == "agent" for step in steps)
@@ -194,12 +224,16 @@ def evaluate(folder, *, semantic=False, planner=None, vision=None, shared_model=
             journeys = j.get("navigation")
             row = journeys[nav_index] if isinstance(journeys, list) and nav_index < len(journeys) else None
             source = row.get("shared_from") if isinstance(row, dict) else None
-            result = navigator.check_record(
-                journeys,
-                nav_index,
-                step,
-                screen=screen == "navigation",
-                shared=share and type(source) is int and source > contiguous,
+            result = (
+                destinations.evaluate(row, step)
+                if visit
+                else navigator.check_record(
+                    journeys,
+                    nav_index,
+                    step,
+                    screen=screen == "navigation",
+                    shared=share and type(source) is int and source > contiguous,
+                )
             )
             nav_index += 1
             if op != "seek":

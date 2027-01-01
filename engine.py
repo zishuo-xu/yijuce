@@ -11,11 +11,13 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from copy import deepcopy
 from functools import partial
 
+import anticipation
 import checkpoints
 import cloud
 import connection
 import control
 import conversation
+import destinations
 import dialogue
 import editor
 import foreground
@@ -378,13 +380,24 @@ class Runner:
                 key,
             ) in self.pending_plans:
                 return None
-        proposal = foreground.bind(task) or dialogue.propose(task)
+        proposal = foreground.bind(task) or dialogue.alternatives(task) or dialogue.propose(task)
         if not proposal:
             return None
         try:
             result = cloud.validate(proposal.compile(), task, self.app_name)
         except ValueError:
             return None
+        if isinstance(proposal, dialogue.Alternative):
+            return (
+                proposal
+                if result.get("conditional")
+                and result["turns"] == 2
+                and not any(
+                    result.get(k)
+                    for k in ("agent", "scope", "screen", "uses_image", "navigation", "context_image")
+                )
+                else None
+            )
         if isinstance(proposal, foreground.Invocation):
             return proposal if result.get("scope") == "state" and result["turns"] == 1 else None
         if (
@@ -701,6 +714,7 @@ class Runner:
         wall_start = time.time()
         timing = {}
         d = meter = None
+        ticket = grade = None
         action_started = None
         usage = getattr(session, "current_meter", None) or modelmeter.Meter()
         reused = False
@@ -814,8 +828,17 @@ class Runner:
                 log("已启用本机识屏复核，不向模型发送屏幕画面。")
             if p.get("context_image") and not p.get("agent"):
                 d.plain_chain = True
-            if p.get("agent") and j.get("conversation"):
+            if (p.get("agent") or p.get("destination")) and j.get("conversation"):
                 raise ValueError("智能体对话不支持自动清除，未操作手机。")
+            if isinstance(d, Driver):
+                d.allow_field_probe = bool(
+                    session is not None
+                    and (retain or reused)
+                    and not any(p.get(k) for k in ("scope", "agent", "uses_image", "context_image"))
+                    and not j.get("conversation")
+                    and not j.get("auto_import")
+                    and ["submit", "text"] in p["steps"]
+                )
             if p.get("scope") == "state":
                 t = clock()
                 d.preflight_state()
@@ -993,6 +1016,13 @@ class Runner:
                     j["turns"].append(turn)
                     if kind != "state":
                         prepare_handoff(d, session, p, j, retain, exchange.message, turn["has_image"])
+                    if (
+                        kind == "text"
+                        and isinstance(d, Driver)
+                        and d.link
+                        and getattr(d, "fast_observe", False)
+                    ):
+                        ticket = d.grading_ticket = anticipation.prepare(self, j, p, i, usage)
                     result = exchange.submit()
                     a, out, elapsed, cost = result.page, result.value, result.seconds, result.cost
                     scroll = turn.get("reply_evidence", {}).get("scroll_seconds", 0)
@@ -1041,6 +1071,21 @@ class Runner:
                 elif op == "verify":
                     mode, criterion = args
                     log("按本轮验收要求核对结果")
+                    if ticket:
+                        offered = ticket.future is not None
+                        grade = ticket.claim(turn)
+                        if offered and grade is None:
+                            turn["early_grade"] = {"matched": False}
+                        ticket.close()
+                        d.grading_ticket = ticket = None
+                    if (
+                        session is not None
+                        and retain
+                        and isinstance(getattr(d, "next_field", None), editor.Transfer)
+                    ):
+                        # A local proof can complete immediately and still leave
+                        # a valid one-use seed. Slow or intervening work expires it.
+                        session.field_offer = d.next_field
                     if grading.eligible(
                         j,
                         p,
@@ -1049,13 +1094,16 @@ class Runner:
                     ):
                         # The next case cannot use this result. Hand off only the
                         # captured, immutable evidence after releasing the driver.
-                        if isinstance(getattr(d, "next_field", None), editor.Transfer):
-                            session.field_offer = d.next_field
+                        session.prepared_grade, grade = grade, None
                         j["parallel_grade"] = {"finished": False}
                         j["reason"] = "已采集本轮回复，正在并行验收。"
                         trace["seconds"] = 0
                         break
-                    if turn["kind"] == "state":
+                    if grade is not None:
+                        v = anticipation.resolve(grade, turn, t)[0]
+                        grade = None
+                        check()
+                    elif turn["kind"] == "state":
                         v = foreground.evaluate(turn["foreground"], criterion)
                         if v["status"] == "pass" and bank:
                             bank.record("state", v["transition_ms"] / 1000)
@@ -1128,7 +1176,12 @@ class Runner:
                 elif op in navigator.OPS:
                     log("按当前页面查找 · " + "、".join(args))
                     also = [label for _, labels in request.siblings for label in labels]
-                    a, v, journey = explorer.seek(a, step, also=also) if also else explorer.seek(a, step)
+                    if p.get("destination"):
+                        a, v, journey = destinations.inspect(d, step, initial=a)
+                    else:
+                        a, v, journey = (
+                            explorer.seek(a, step, also=also) if also else explorer.seek(a, step)
+                        )
                     j["navigation"].append(journey)
                     if journey.get("withdrawals"):
                         j.setdefault("adaptations", []).append(
@@ -1277,6 +1330,10 @@ class Runner:
                         if not clean:
                             j["events"].append("未能确认 USB 测试会话已完全释放。")
                         add("释放连接", clock() - t)
+                if ticket is not None:
+                    ticket.close()
+                if grade is not None:
+                    grade.result()
                 if meter:
                     j["sensing"] = meter.summary(j)
                 elapsed = clock() - start

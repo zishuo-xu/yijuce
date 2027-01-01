@@ -8,7 +8,7 @@ Start the workbench with `uv run --frozen bench.py web` on a Mac. Open [the loca
 
 **测试连接** checks the proposed configuration before applying it. It plans a translation and reads two small, freshly generated color cards. This can use up to two billed model calls. No phone, personal picture or historical message is required. A working connection can still fail planning or image recognition. The CLI equivalent is `uv run --frozen bench.py check-model`. It returns 0 on success, 2 for limited capabilities and 3 for a connection or configuration failure.
 
-Click 应用配置 to apply the chosen model. It plans tasks, selects among eligible live controls and checks results. Sending test pictures to it requires a separate opt-in. A failed request never switches providers. Some fully specified commands bind locally. Eligible batch candidates share one approval request for up to five goals. Conditional follow-ups are limited to one exact match among the user's own quoted alternatives. The first turn must be observed and verified. An unmatched reply stops the run. Read the [Agent loop design](agent-loop.md) in Chinese. A preview is valid for ten minutes in the same server process. If the editor, model or plan changes, preview again. A lost submission response triggers a read-only lookup before any new attempt.
+Click 应用配置 to apply the chosen model. It plans tasks, selects among eligible live controls and checks results. Sending test pictures to it requires a separate opt-in. A failed request never switches providers. Some fully specified commands bind locally. Eligible batch candidates share one approval request for up to five goals. Conditional follow-ups are limited to one exact match among the user's own quoted alternatives. The first turn must be observed and verified. An unmatched reply stops the run. Read the [Execution loop design](agent-loop.md) in Chinese. A preview is valid for ten minutes in the same server process. If the editor, model or plan changes, preview again. A lost submission response triggers a read-only lookup before any new attempt.
 
 For a question about an attached picture, enable image evaluation to let the selected model compare the actual reply with the test picture. A recheck requires both text and picture permissions and an intact image bound to that turn. Unmatched evidence is held for review. Literal string checks never need an upload.
 
@@ -59,6 +59,10 @@ The first command turns simulated observations into cases. The second previews a
 
 Full recording uploads require a separate service that accepts inline video data and explicit per-file consent. Keep recordings and messages free of confidential content. A demo never grants device permission. The engine verifies the new response and does not treat a demo answer as ground truth. See [architecture](../底层架构.md) and [API documentation](../API接入与使用.md).
 
+## Inspect a Xiaoyi assistant
+
+Try “进入「小艺翻译」智能体，确认「文本翻译」和「同声传译」是否同屏，再返回普通对话。” Start from the main chat with an empty editor. The preview permits zero messages and zero images. The engine looks for a unique entry in the live drawer. It verifies the title and all requested controls twice on the same page, then confirms the return. An intermediate chat title alone cannot pass. The report describes only the controls that were checked.
+
 ## Goal-directed discovery
 
 Ask for observable controls in one sentence. The plan specifies the evidence to collect. The executor reads the actual hierarchy before choosing a reversible next step, checks it again before tapping, and can backtrack. An unfamiliar subpage can work as long as its controls have recognizable navigation roles and labels. Discovery currently requires the Xiaoyi adapter and Hypium RPC.
@@ -94,7 +98,7 @@ The comparison panel offers earlier matching batches as baselines. A validated c
 
 ## Test a follow-up edit
 
-Try “在小艺普通对话中生成一幅不对称的插画，等出图后直接发文字要求上下翻转刚才的图，核对细节。” Review the proposed two sends, two possible image charges and zero attachments. Each turn can use credits. A named agent is optional. The driver waits for a stable first result and checks its origin again before entering a text-only follow-up. It does not open the image or select anything from the gallery. Shared detail and transformation fidelity are assessed separately on the chat previews. The underlying server implementation cannot be established from these observations.
+Try “在小艺普通对话中生成一幅不对称的插画，等出图后直接发文字要求上下翻转刚才的图，核对细节。” Review the proposed two sends, two possible image charges and zero attachments. Each turn can use credits. You can also name a specific Xiaoyi assistant in the task. The driver waits for a stable first result and checks its origin again before entering a text-only follow-up. It does not open the image or select anything from the gallery. Shared detail and transformation fidelity are assessed separately on the chat previews. The underlying server implementation cannot be established from these observations.
 
 ## Measuring speed and first decisions in 0.8.0
 
@@ -117,3 +121,9 @@ With navigation only, Jev receives only projected navigation data. It does not s
 The planner still owns free-form tasks. Jev ranks the live, prefiltered route candidates or assesses a short reply using three typed choices in one request. Ambiguity passes to the configured text model. A service error stops the affected decision path. Local evidence is required for device state and media. The decision service receives candidate labels or the current case's text, never device screenshots.
 
 Check the run log, batch report, or comparison for usage. Go list cost, allowance consumption, incremental charge, and assistant credits are separate quantities. Missing receipts remain unknown. Include a cold preview separately when adding up planning and execution costs. See [API notes](../API接入与使用.md#混合决策).
+
+### Reading latency numbers
+
+For eligible text responses, the built-in OpenCode Go grader may start while the phone confirms a completed reply. The next observation and final receipt must identify the same prompt, reply and card. Discarded requests still count and may consume allowance. Use `XY_DISABLE_EARLY_GRADE=1` to defer transmission to the grader until the receipt is final. Separate switches disable compact verdicts (`XY_DISABLE_BRIEF_VERDICT=1`), the read-only focus query (`XY_DISABLE_FIELD_PROBE=1`) and Go connection reuse (`XY_DISABLE_HTTP_REUSE=1`).
+
+Read `evidence_overlap` as time shared by verification and evidence collection for the same task. `grade_overlap` measures time shared by the last check and the next task. The batch duration already reflects concurrency. Include a separate cold preview when comparing whole runs.

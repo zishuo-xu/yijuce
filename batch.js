@@ -462,6 +462,8 @@ function renderQueue(data) {
       data.released === false ? "批次结束时未确认 USB 已释放" : null,
       timingWarning(data),
       usageLine(data.model_usage),
+      s.early_matches ? "验收与回复复核并行 " + seconds(s.evidence_overlap) + "（" + s.early_matches + " 轮）" : null,
+      s.early_discards ? "证据变化，放弃预判 " + s.early_discards + " 轮" : null,
       s.grade_overlap ? "验收与后续任务重叠 " + seconds(s.grade_overlap) : null,
       s.sensing ? sensorLine(s.sensing) : null,
       s.navigation_goals

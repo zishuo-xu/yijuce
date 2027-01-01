@@ -59,13 +59,7 @@ class Transfer:
         serial = getattr(d.link, "observation", None)
         stamp = getattr(d, "_frame", None)
         current = None
-        if (
-            serial is not None
-            and stamp
-            and stamp[0] is page
-            and 0 <= time.monotonic() - stamp[1] < FRESH
-            and not self.hint.inside
-        ):
+        if serial is not None and stamp and stamp[0] is page and 0 <= time.monotonic() - stamp[1] < FRESH:
             current = _project(page, self.hint)
         self.stable = bool(current and current == self.last and self.serial is not serial)
         fields = editor._project(page) if current and editor.permitted(d) else None
@@ -94,12 +88,15 @@ class Transfer:
             or not getattr(d, "fast_observe", False)
             or hint is not self.hint
             or hint.epoch != hint.book.epoch
-            or step != ["seek", *hint.targets]
+            or step != (["inspect", hint.inside, *hint.targets] if hint.inside else ["seek", *hint.targets])
             or getattr(d.link, "observation", None) is not self.serial
             or not 0 <= time.monotonic() - self.at < FRESH
             or os.getenv("XY_DISABLE_TOOLBAR") == "1"
         ):
             return None
-        if hint.future is None or not hint.future.done():
+        if hint.future is None:
+            if not hint.offered or not hint.locally_ranked(last):
+                return None
+        elif not hint.future.done():
             return None
         return Opening(last, self.at, self.serial, self.empty_input and editor.permitted(d))

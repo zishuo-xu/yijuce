@@ -216,7 +216,9 @@ class ReplayAlignment(unittest.TestCase):
     def evaluate(self, steps, observed, **fields):
         j = {
             "id": "example",
-            "task": TASK,
+            "task": TASK
+            if fields.get("context_image")
+            else "在普通对话先提问，随后追问，核对第二轮只答甲。",
             "status": "pass",
             "plan": {"steps": steps, **fields},
             "turns": observed,

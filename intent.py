@@ -40,7 +40,7 @@ def effects(plan):
         "screen_read": bool(plan.get("screen")),
         "navigation": any(a in ("seek", "inspect") for a in actions),
         "app_switch": plan.get("scope") == "state" or any(s[:2] == ["verify", "foreground"] for s in steps),
-        "agent": plan.get("agent") or None,
+        "agent": plan.get("agent") or plan.get("destination") or None,
         "direct_ui": any(a in ("tap", "swipe", "back") for a in actions),
         "continuation": bool(plan.get("context_image")),
     }

@@ -97,6 +97,11 @@ def parse(task: str) -> tuple[Case, ...]:
     return tuple(options)
 
 
+def without_stop(suffix):
+    """Strip only the recognized terminal no-match stop clause."""
+    return _NO_FALLBACK.sub("", suffix)
+
+
 def step_for(options):
     return ["choose", *(part for c in options for part in (c.when, c.message))]
 

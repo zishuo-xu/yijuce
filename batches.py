@@ -119,6 +119,9 @@ def summary(items):
         restored_goals=sum(x.get("restored_goals", 0) for x in items),
         decisions=sum(x.get("decisions", 0) for x in items),
         grade_overlap=round(sum(x.get("grade_overlap", 0) for x in items), 3),
+        evidence_overlap=round(sum(x.get("evidence_overlap", 0) for x in items), 3),
+        early_matches=sum(x.get("early_matches", 0) for x in items),
+        early_discards=sum(x.get("early_discards", 0) for x in items),
         timing=timing,
         **({"sensing": sensing.totals(items)} if any(i.get("sensing") for i in items) else {}),
     )
@@ -176,6 +179,9 @@ def measure(run):
         credits=sum(int(v) for v in receipts),
         image=any(x.get("kind") == "image" for x in confirmed),
         grade_overlap=run.get("parallel_grade", {}).get("overlap", 0),
+        evidence_overlap=round(sum(t.get("early_grade", {}).get("overlap", 0) for t in turns), 4),
+        early_matches=sum(t.get("early_grade", {}).get("matched") is True for t in turns),
+        early_discards=sum(t.get("early_grade", {}).get("matched") is False for t in turns),
         **({"recovery": run["recovery"]} if run.get("recovery") else {}),
     )
 
@@ -477,7 +483,9 @@ class BatchQueue:
                 raise ValueError("本批需要本机识屏。请先安装识屏组件，手机尚未操作。")
             runs = []
             for i, (c, p) in enumerate(zip(spec["cases"], preview["plans"])):
-                if p.get("agent") and any(spec.get(k) for k in conversation.ACTIONS):
+                if (p.get("agent") or p.get("destination")) and any(
+                    spec.get(k) for k in conversation.ACTIONS
+                ):
                     raise ValueError("智能体会话不能自动清除，未操作手机。")
                 if c.get("visual") and not self.runner.image_ready():
                     raise ValueError("尚未配置视觉验收服务。")
@@ -546,8 +554,14 @@ class BatchQueue:
                 j = json.loads((self._root() / rid / "run.json").read_text())
                 item.update(measure(j))
                 if j["status"] == "running" and j.get("parallel_grade"):
+                    advanced = getattr(session, "prepared_grade", None)
+                    session.prepared_grade = None
                     if self.stop.is_set() or j.get("released") is False:
                         from engine import report
+
+                        if advanced is not None:
+                            advanced.result()
+                            j["model_usage"] = meters[i].summary()
 
                         j.pop("parallel_grade", None)
                         j.update(
@@ -557,7 +571,7 @@ class BatchQueue:
                         report(j)
                         item.update(measure(j))
                     else:
-                        pending.submit(j, item, self.runner, meters[i])
+                        pending.submit(j, item, self.runner, meters[i], prepared=advanced)
                         save()
                         continue
                 save()
@@ -582,6 +596,8 @@ class BatchQueue:
         finally:
             try:
                 b["released"] = session.close() and not any(x.get("release_failed") for x in b["items"])
+                if getattr(session, "prepared_grade", None) is not None:
+                    session.prepared_grade.result()
                 pool.shutdown(wait=True, cancel_futures=True)
                 try:
                     pending.close()

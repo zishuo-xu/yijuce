@@ -345,3 +345,58 @@ class Contract(unittest.TestCase):
             f = Path(tmp) / "run.json"
             f.write_text(json.dumps(dict(id="fixture", task=task, status="pass", plan=plan, turns=[row])))
             self.assertEqual(recheck.evaluate(tmp)["status"], "review")
+
+
+class ShortText(unittest.TestCase):
+    def setUp(self):
+        self.line = Image.new("RGB", (975, 70), "white")
+        ImageDraw.Draw(self.line).rectangle([15, 12, 70, 55], fill="black")
+        self.area = screenreader._ink_box(self.line)
+        self.read = dict(text="XZ", confidence=0.99, bounds=[14, 12, 70, 56])
+
+    def test_no_answer_or_coordinates_from_outside_the_original_tile(self):
+        self.assertTrue(self.area)
+        a, b, _, _ = self.area
+        tile = dict(self.read, bounds=[14 - a, 12 - b, 70 - a, 56 - b])
+        with patch.object(screenreader, "_scan_once", side_effect=[[], [tile]]) as call:
+            self.assertEqual(screenreader.reply_pixels(self.line, latin=True), [self.read])
+        self.assertEqual(call.call_count, 2)
+        for args, kwargs in call.call_args_list:
+            self.assertEqual(kwargs, dict(latin=True))
+            self.assertLessEqual(args[0].width, self.line.width)
+        self.assertEqual(call.call_args_list[0].args[0].size, self.line.size)
+        self.assertLess(call.call_args_list[1].args[0].width, self.line.width // 2)
+
+    def test_zoom_is_not_a_way_to_search_for_an_expected_answer(self):
+        for reason in ("different", "outside", "empty", "weak", "many"):
+            first = [dict(self.read, confidence=0.32)]
+            tile = dict(
+                self.read,
+                bounds=[14 - self.area[0], 12 - self.area[1], 70 - self.area[0], 56 - self.area[1]],
+            )
+            output = [tile]
+            if reason == "different":
+                tile.update(text="AB")
+            if reason == "outside":
+                tile.update(bounds=[50, 4, 600, 32])
+            if reason == "empty":
+                output = []
+            if reason == "weak":
+                tile.update(confidence=0.2)
+            if reason == "many":
+                output *= 2
+            with (
+                patch.object(screenreader, "pixels", return_value=first),
+                patch.object(screenreader, "_scan_once", return_value=output),
+            ):
+                self.assertEqual(screenreader.reply_pixels(self.line), first)
+
+    def test_no_zoom_for_uniform_or_clipped_frames_or_different_valid_text(self):
+        other = Image.new("RGB", self.line.size, "black")
+        clipped = self.line.copy()
+        ImageDraw.Draw(clipped).rectangle([0, 0, 34, 18], fill="black")
+        for image in (other, clipped):
+            self.assertIsNone(screenreader._ink_box(image))
+        with patch.object(screenreader, "_scan_once", return_value=[self.read]) as call:
+            self.assertEqual(screenreader.reply_pixels(self.line), [self.read])
+            call.assert_called_once()

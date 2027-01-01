@@ -21,10 +21,6 @@ _EXPRESSION = re.compile(
     r"(?:只|仅)(?:给出|给|回复|输出|回答|写出|写|答)(?:一个)?(?P<unit>整数|纯数字|数字)[。.]?",
     re.ASCII,
 )
-_CHECK = re.compile(
-    r"(?:请|然后|并|再)?(?:核对|检查|验收|验证|判断|核验)(?:一下)?"
-    r"(?:答复|结果|答案|计算|算式|算术|计算结果|数值)?(?:是否|对不对)?(?:正确|准确|无误)?[。！？.!?]?"
-)
 
 
 def arithmetic(expression):
@@ -105,9 +101,13 @@ def verify(task, prompt, answer):
         not proposal
         or proposal.questions != (prompt,)
         or not proposal.assessment
-        or not _CHECK.fullmatch(proposal.assessment)
+        or not dialogue.basic_check(proposal.assessment)
     ):
         return None
+    return evaluate_expression(prompt, answer)
+
+
+def evaluate_expression(prompt, answer):
     match = _EXPRESSION.fullmatch(prompt.strip())
     if not match:
         return None

@@ -197,6 +197,40 @@ class Receipt:
             return out
         return None
 
+    def completed_card(self, page):
+        """Provisional read only. Bind to this new question, reply, owner and window."""
+        if (
+            not self.link
+            or self.disabled
+            or self.detached
+            or self.looked_back
+            or not self.seen
+            or not self.question
+            or any(n.get("id") in LAYERS for n in page)
+        ):
+            return None
+        key, host = self.link
+        question = _single(page, self.question)
+        view = _single(page, VIEW)
+        editor = _single(page, "id_text_input")
+        tail = turn_tail(page, self.prompt, self.old)
+        body = _single(tail, STREAM)
+        parent = _single(tail, key)
+        card = _single(tail, CARD)
+        done = _single(tail, DONE)
+        require = (question, view, editor, parent, card, body, done)
+        if (
+            not all(require)
+            or any(n.get("hostWindowId") != host for n in require)
+            or editor.get("text") != ""
+            or not _valid(page, body, view)
+            or not tail.index(parent) < tail.index(card) < tail.index(body) < tail.index(done)
+            or any(n.get("owner") != APP for n in tail[: tail.index(done) + 1])
+            or [name for _, name in body.get("_ancestors", ()) if UNIQUE.fullmatch(name)] != [key]
+        ):
+            return None
+        return self.question, key, host
+
     def stranded(self, page, now):
         """Fail closed early only when a completed, unbound card has stopped changing."""
         if (

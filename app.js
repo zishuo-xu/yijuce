@@ -381,6 +381,7 @@ function sensorLine(s) {
   return [
     "整页读取 " + s.layouts + " 次 / " + sec(s.layout_ms),
     "局部查询 " + s.queries + " 次 / " + sec(s.query_ms),
+    s.probe_reads ? "焦点快查命中 " + s.probe_matches + "/" + s.probe_reads + " 次" : "",
     s.fast_fields ? "快速核对输入框 " + s.fast_fields + " 次" : "",
     s.full_focus ? "整页复核焦点 " + s.full_focus + " 次" : "",
     s.fresh_focus ? "沿用即时焦点 " + s.fresh_focus + " 次" : "",
@@ -399,6 +400,14 @@ function showNavigation(job) {
   const host = $("navEvidence");
   host.replaceChildren();
   if (job.sensing) host.append(el("p", "navHint", sensorLine(job.sensing)));
+  const grades = (job.turns || []).map((turn) => turn.early_grade).filter(Boolean);
+  if (grades.length) {
+    const overlap = grades.reduce((acc, v) => acc + (v.overlap || 0), 0);
+    const discarded = grades.filter((g) => !g.matched).length;
+    host.append(el("p", "navHint",
+      "验收与回复复核并行 " + overlap.toFixed(2) + " s，验收耗时只算剩余等待。" +
+      (discarded ? "回复证据变化，已放弃 " + discarded + " 次预判。" : "")));
+  }
   if (job.entry_recovery?.length)
     host.append(el("p", "navHint", "已从其他页面返回对话 · " + job.entry_recovery.length + " 步"));
   for (const r of job.navigation || []) {

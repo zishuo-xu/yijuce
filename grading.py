@@ -75,7 +75,7 @@ class Pending:
         self.pool = ThreadPoolExecutor(1, thread_name_prefix="terminal-grade")
         self.pending = None
 
-    def submit(self, job, row, runner, meter=None):
+    def submit(self, job, row, runner, meter=None, *, prepared=None):
         if self.pending:
             raise RuntimeError("上一条验收仍未收集。")
         step = job["plan"]["steps"][-1]
@@ -91,8 +91,12 @@ class Pending:
         wall_start = time.time()
         usage = meter or modelmeter.Meter()
         initial = None if meter else job.get("model_usage")
-        future = self.pool.submit(usage.call, "judge", _evaluate, runner.judge_fn, args)
-        self.pending = (job, row, queued, wall_start, usage, initial, future)
+        future = (
+            prepared
+            if prepared is not None
+            else self.pool.submit(usage.call, "judge", _evaluate, runner.judge_fn, args)
+        )
+        self.pending = (job, row, queued, wall_start, usage, initial, prepared is not None, future)
         row["grading"] = True
 
     def ready(self):
@@ -104,19 +108,24 @@ class Pending:
 
         if self.pending is None:
             return
-        j, row, queued, wall_start, usage, initial, future = self.pending
+        j, row, queued, wall_start, usage, initial, early, future = self.pending
         self.pending = None
-        value, started, finished, wall_end = future.result()
+        if early:
+            from anticipation import resolve
+
+            value, started, finished, wall_end = resolve(future, j["turns"][-1], queued)
+        else:
+            value, started, finished, wall_end = future.result()
         j["model_usage"] = modelmeter.combine(initial, usage)
         step = j["plan"]["steps"][-1]
         extra = max(0, finished - queued)
         t = j["timing"]
-        t["验收"] = round(t.get("验收", 0) + finished - started, 2)
+        t["验收"] = round(t.get("验收", 0) + max(0, finished - max(queued, started)), 2)
         t["总计"] = round(t.get("总计", 0) + extra, 2)
         if "wall_seconds" in j:
             from sensing import record_elapsed
 
-            record_elapsed(j, t["总计"], j["wall_seconds"] + wall_end - wall_start)
+            record_elapsed(j, t["总计"], j["wall_seconds"] + max(0, wall_end - wall_start))
         overlap = max(0, finished - max(started, following)) if following is not None else 0
         j["parallel_grade"] = dict(
             finished=True, overlap=round(overlap, 3), elapsed=round(finished - started, 3)

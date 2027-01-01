@@ -593,6 +593,10 @@ class Driver(Phone):
 
     def chat(self, initial=None, quick=True):
         self.log("定位小艺对话")
+        if initial is None and quick and self.link:
+            import fieldcheck
+
+            fieldcheck.initialize(self)
         a = (
             initial
             if initial is not None
@@ -840,7 +844,7 @@ class Driver(Phone):
             raise RuntimeError("输入框发生变化。")
         return a
 
-    def acquire_composer(self, initial, with_image):
+    def acquire_composer(self, initial, with_image, *, clipboard=None):
         """One focus correction is safe only on a freshly verified, empty input."""
 
         def field(page):
@@ -897,7 +901,15 @@ class Driver(Phone):
                 raise RuntimeError("聚焦前后输入窗口已变化，未粘贴。")
 
         if touched:
+            import fieldcheck
+
+            track = bool(staged and initial is staged[0])
+            probe = fieldcheck.candidate(self, initial, first, track) if accelerated else None
             self.tap(first)
+            if probe:
+                confirmed = probe.read(self, first, clipboard)
+                if confirmed:
+                    return confirmed
         if accelerated:
             if not touched and first.get("hostWindowId") not in (None, "") and self.fresh_page(initial):
                 # Full layouts only. A stale seed, hand-off or UI action invalidates it.
@@ -966,12 +978,13 @@ class Driver(Phone):
             raise RuntimeError("附件状态发生变化，已停止。")
         x, y, r, d = by(a, "id_text_input")["b"]
         self.check()
+        self.bound_host = None
         adapt = False
         if self.link and os.getenv("XY_DISABLE_PASTE") != "1":
             # HarmonyOS 7 testhelper. Never read the user's clipboard.
             with ThreadPoolExecutor(max_workers=1) as pool:
                 written = pool.submit(self.shell, "testhelper set-pastedata " + shlex.quote(prompt))
-                a = self.acquire_composer(a, src is not None)
+                a = self.acquire_composer(a, src is not None, clipboard=written)
                 try:
                     pasted = "successfully" in written.result().lower()
                 except RuntimeError:
@@ -1015,6 +1028,10 @@ class Driver(Phone):
             if adapt:
                 self.echo_repeats = getattr(self, "echo_repeats", 0) + max(0, reads - 1)
                 sensing.paste_result(self.link, reads > 1)
+            if self.bound_host:
+                import fieldcheck
+
+                fieldcheck.check_echo(result, self.bound_host, prompt)
             if self.link and getattr(self, "fast_observe", False) and not self.navigation_window():
                 raise RuntimeError("输入后小艺不再是活动窗口，未提交。")
             return result
@@ -1299,6 +1316,7 @@ class Driver(Phone):
 
         receipt = Receipt(prompt, old) if kind == "text" else None
         field_offer = getattr(self, "next_field", None) if kind == "text" else None
+        grading_ticket = getattr(self, "grading_ticket", None) if receipt else None
         self.reply_evidence = None
         previous = None
         away_since = None
@@ -1314,6 +1332,8 @@ class Driver(Phone):
                 previous = None
                 if receipt:
                     receipt.invalidate()
+                if grading_ticket:
+                    grading_ticket.revoke()
                 if away_since is None:
                     away_since = time.monotonic()
                     self.log("暂时未读取到小艺窗口，仅重新观察，不重复发送。")
@@ -1324,6 +1344,9 @@ class Driver(Phone):
             away_since = None
             if kind == "text":
                 text = receipt.read(a)
+                if grading_ticket:
+                    self.check()
+                    grading_ticket.observe(receipt, a, text)
                 # The streaming toolbar is transient. Only rank from a complete
                 # response in this task. Earlier turns can provide the first clean frame.
                 hint = getattr(self, "lookahead", None)

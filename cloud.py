@@ -12,6 +12,9 @@ import urllib.request
 import uuid
 
 import branches
+import contracts
+import destinations
+import dialogue
 import foreground
 import judgment
 import modelmeter
@@ -21,9 +24,10 @@ import proofs
 import relations
 import screenreader
 import structure
+import transport
 from quality import IMAGE_MODES, edit_regions, image_mode
 
-GO = "https://opencode.ai/inference/go/v1/chat/completions"
+GO = transport.ENDPOINT
 MODEL = "deepseek-v4.1-flash"
 GO_MODELS = (MODEL, "deepseek-v4-pro")
 SESSION = "xiaoyi-" + uuid.uuid4().hex
@@ -152,11 +156,15 @@ def ask(system, obj, api=None, images=()):
     try:
         provider = "opencode-go" if go else "local" if api.get("mlx_transport") else "custom"
         with modelmeter.request(provider, model) as record:
-            with urllib.request.build_opener(NoRedirect()).open(
+            with urllib.request.build_opener(*transport.handlers(NoRedirect(), go)).open(
                 req, timeout=50 if images or (api and api.get("mlx_transport")) else 28
             ) as r:
                 try:
                     result = json.loads(r.read(2_000_000))
+                    if type(getattr(req, "connection_reused", None)) is bool:
+                        record.event["connection_reused"] = req.connection_reused
+                        if getattr(req, "connect_recovered", False) is True:
+                            record.event["connect_recovered"] = True
                     record.usage(result.get("usage"))
                     raw = result["choices"][0]["message"]["content"].strip()
                     return response_object(raw)
@@ -376,6 +384,10 @@ def _validate(raw, task, app_name="小艺", *, message_scope=None):
         raise ValueError("该目标需要独立读取系统或其他应用的最终状态。目前只支持已登记应用的前台核验。")
     if "error" in raw:
         raise ValueError(str(raw["error"])[:240])
+    if app_name == "小艺" and (visit := destinations.plan(task, steps)):
+        if state or steps != visit["steps"]:
+            raise ValueError("只读核对必须进入原文指定的智能体，不允许增加操作。")
+        return visit
     if not state and foreground.requested(task):
         raise ValueError("打开应用须核验实际前台状态，不能用文字或界面声明替代。")
     if not isinstance(steps, list) or not 2 <= len(steps) <= 24 or steps[0] != ["open", app_name]:
@@ -527,6 +539,8 @@ def _validate(raw, task, app_name="小艺", *, message_scope=None):
                     raise ValueError("仅能点击任务指定的普通界面控件。")
             if op in ("visible", "absent"):
                 verified = True
+    if app_name == "小艺" and not agent and destinations.requests_entry(task):
+        raise ValueError("指定智能体的任务不能在普通对话里执行或验收。请明确名称及核对目标。")
     if (agent or images) and not intermediate and requires_image_pair(task):
         raise ValueError("接续任务缺少首图或第二轮编辑，未发送。")
     if intermediate and (
@@ -650,7 +664,11 @@ def _compact_assessment(plan, task):
 def plan(task, api=None, *, inputs=None):
     if not isinstance(task, str) or not 1 <= len(task.strip()) <= 1200:
         raise ValueError("请填写 1 至 1200 字的测试目标。")
+    if not inputs and (visit := destinations.plan(task)):
+        return validate(visit, task)
     system, payload = PLAN, task
+    if destinations.requests_entry(task):
+        system += "\n" + destinations.HINT
     options = branches.parse(task)
     if options:
         if inputs:
@@ -863,6 +881,32 @@ def judge(task, history, turn, mode, criterion, api=None, *, arbiter=None, image
         and (closed := proofs.intermediate(turn.get("_format_origin"), task, answer))
     ):
         return closed
+    # Only enforce the wording of an individual turn if it is an exact,
+    # independently located span of the original goal. This never transfers
+    # a format from one turn to another or adopts a planner-added restriction.
+    original = turn.get("_format_origin")
+    actual = turn.get("prompt")
+    contract = contracts.bind(task, history, turn) if mode == "semantic" and image is None else None
+    if contract and (invalid := contracts.reject(contract, answer)):
+        return invalid
+    if (
+        original
+        and mode == "semantic"
+        and not turn.get("has_image")
+        and image is None
+        and (spec := dialogue.propose(original))
+        and len(spec.questions) > 1
+        and tuple(x.get("prompt") for x in history) + (actual,) == spec.questions[: len(history) + 1]
+        and (task == actual or task == original)
+    ):
+        if not history and task == actual and (result := proofs.evaluate_expression(actual, answer)):
+            return result
+        if not spec.assessment or dialogue.basic_check(spec.assessment) or task == actual:
+            limit = output_rules.check(output_rules.format_rule(actual), answer)
+            if limit and not limit["ok"]:
+                return output_rules.rejection(limit, answer)
+            if invalid := structure.violation(actual, answer):
+                return output_rules.rejection(invalid, answer)
     shape = None
     if (
         not history
@@ -940,6 +984,13 @@ def judge(task, history, turn, mode, criterion, api=None, *, arbiter=None, image
             "assessment_only": {k: data[k] for k in ("task", "criterion")},
             **({"verified_ui": data["verified_ui"]} if "verified_ui" in data else {}),
         }
+        if contract and contract.assertion:
+            data["assessment_only"]["assertion"] = contract.assertion
+            guide += (
+                "\nassessment_only.assertion 是独立的验收问题，checks[0] 必须直接回答这个问题。"
+                "如果实际回复没有表达该命题，或表达了相反的事实，填 false，判 fail。"
+                "输出中应引用支持或反驳该命题的原文。复述是否准确另列一项。"
+            )
         if history:
             guide += (
                 "\n用户给出多个条件时，只验收由上一轮实际回复触发的要求，不把未触发的备选问题当作遗漏。"
@@ -978,6 +1029,21 @@ def judge(task, history, turn, mode, criterion, api=None, *, arbiter=None, image
             "检查说话者有没有替对方选定具体值或限制范围。留给对方自主决定不等于指定。"
             "若有 measured，这是本地观测，未指定答案。按题目规定的起点及方向核对每个位置，"
             "逐个比较实际字符和推导值。先算后比，不能直接相信答复、验收提示或声明。"
+        )
+    if (
+        decision is None
+        and not attached
+        and image is None
+        and (not api or api.get("provider") == "opencode-go")
+        and os.getenv("XY_DISABLE_BRIEF_VERDICT") != "1"
+    ):
+        # Keep the independent check and verbatim evidence. Do not stream or
+        # accept an unfinished verdict merely to save output tokens.
+        guide += (
+            "\n先独立解题，逐项判断，最后核对 reason、checks 与 status 的结论一致。"
+            "quote 用 answer 的一小段连续原文，尽量不超过12字。"
+            "reason 用一句话点明关键依据或错误，通常12到28字，必须有具体信息。"
+            "有多个条件照常逐条核验，复杂推理可多写，不复述整题。证据不足时保留 null。"
         )
     if image is not None:
         v = ask(guide, data, api, [image])
