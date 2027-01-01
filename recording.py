@@ -136,6 +136,8 @@ def align(plan, meta):
     if not meta:
         return plan
     ready(meta)
+    if plan.get("panel"):
+        raise ValueError("录屏未提供专用输入框和目标语言证据。请直接使用带引号原文的文字目标。")
     if plan.get("conditional"):
         raise ValueError("录屏只能锁定已经观察到的输入，无法代替条件追问。")
     p = deepcopy(plan)

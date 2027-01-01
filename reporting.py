@@ -19,6 +19,7 @@ NAMES = {
     "seek": "动态查找同屏控件",
     "inspect": "进入页面并查找",
     "agent": "进入智能体",
+    "field": "核对专用输入框与目标语言",
     "attach": "选择样图",
     "type": "输入",
     "choose": "按上一轮完整回复选择追问",
@@ -107,6 +108,28 @@ def sensor_html(job):
     if stats:
         lines.append("<p>" + stats + "</p><small>这些读屏计数已包含在各执行阶段中，耗时可能重叠。</small>")
     for i, t in enumerate(job.get("turns", []), 1):
+        field = t.get("field_evidence")
+        if isinstance(field, dict):
+            parts = " · ".join(str(x) for x in field.get("field", []))
+            evidence = "、".join(
+                f"{item['ms'] / 1000:.3f} 秒"
+                for item in field.get("samples", [])
+                if isinstance(item, dict) and type(item.get("ms")) is int
+            )
+            lines.append(
+                "<p>"
+                + html.escape(parts)
+                + "　尝试粘贴 "
+                + html.escape(str(field.get("pastes", 0)))
+                + " 次。页面可在粘贴后自动处理。</p>"
+            )
+            lines.append(
+                "<p>稳定结果采样　"
+                + (evidence or "证据不足")
+                + "　"
+                + ("已确认返回普通对话" if field.get("returned") else "未确认返回")
+                + "</p>"
+            )
         if t.get("reply_evidence", {}).get("detached"):
             lines.append(f"<p>第 {i} 轮 · 问题已滚出视口，已核对同一张回复卡的连续观测。</p>")
         proof = t.get("screen_proof")
@@ -178,7 +201,7 @@ def render(f, j):
         + str(i + 1)
         + " 轮</h3><small>"
         + (
-            "实际发送"
+            ("已核对输入原文" if t.get("field_evidence") else "实际发送")
             if "wait" in t or "answer" in t or t.get("observed") is True
             else "计划输入 · 未确认发送结果"
         )
@@ -186,7 +209,11 @@ def render(f, j):
         + e(t["prompt"])
         + "</p>"
         + (
-            "<small>" + app + "回复</small><blockquote>" + e(t["answer"]) + "</blockquote>"
+            "<small>"
+            + ("页面结果" if t.get("field_evidence") else app + "回复")
+            + "</small><blockquote>"
+            + e(t["answer"])
+            + "</blockquote>"
             if "answer" in t
             else ""
         )
@@ -213,7 +240,18 @@ def render(f, j):
             )
         return " · ".join(s[1:])
 
-    plan = "".join("<li>" + e(NAMES[s[0]]) + "　" + e(describe(s)) + "</li>" for s in p.get("steps", []))
+    plan = "".join(
+        "<li>"
+        + e(
+            ({"submit": "粘贴一次并观察", "type": "准备原文"} if p.get("panel") else {}).get(
+                s[0], NAMES[s[0]]
+            )
+        )
+        + "　"
+        + e(describe(s))
+        + "</li>"
+        for s in p.get("steps", [])
+    )
     pictures = (
         photo("generated.png", "首轮生成图") if p.get("context_image") else photo("input.png", "输入样图")
     ) + photo("result.png", "同一对话的编辑结果" if p.get("context_image") else "小艺返回预览")
@@ -233,7 +271,9 @@ def render(f, j):
         overlap += f" 验收与复核回复重叠 {sum(v.get('overlap', 0) for v in early):.2f} s，仅将剩余等待计入验收耗时。"
         if not all(v.get("matched") for v in early):
             overlap += " 回复证据变化时已放弃预判。"
-    if p.get("navigation") and not j.get("turns"):
+    if p.get("panel"):
+        overlap = "操作包含进入专用页面和核对空输入框。等回复从尝试粘贴开始，返回小艺单独计时。"
+    elif p.get("navigation") and not j.get("turns"):
         overlap = "操作包含读屏、点击、取证和返回。动态决策单列模型选路时间。"
     note = "基于对话预览，无法验证导出原图的像素细节。" if pictures else ""
     if (
@@ -499,6 +539,8 @@ def batch_html(batch, load):
             content.append(route_html(job) + sensor_html(job))
             for idx, turn in enumerate(job.get("turns", []), 1):
                 sent = "实际发送" if turn.get("observed") is True or "wait" in turn else "未确认发送"
+                if turn.get("field_evidence"):
+                    sent = "已核对输入原文" if "wait" in turn else "输入结果未确认"
                 fragment = f'<div class="dialog"><div class="label">第 {idx} 轮 · {sent}</div><p>{esc(turn.get("prompt"))}</p>'
                 if "answer" in turn:
                     fragment += f'<div class="label">实际回复</div><p>{esc(turn["answer"])}</p>'
@@ -596,6 +638,11 @@ def route_html(job):
                 for x in sample["hits"]
             )
             items.append(f"<div>+{sample['ms'] / 1000:.2f}s　{e(names)}</div>")
+        for sample in record.get("resumed", []):
+            labels = " · ".join(x["label"] for x in sample["hits"])
+            items.append(
+                f"<div>+{sample['ms'] / 1000:.2f}s　返回后核对　{e(sample['title'])} · {e(labels)}</div>"
+            )
         note = "已核实返回对话" if record.get("restored") else "未确认恢复"
         sections.append(
             f'<div class="dialog"><h3>动态导航 · {e(goal)}</h3><p>在线决策 {record["decisions"]} 次 · {record["decision_ms"] / 1000:.2f} 秒　{note}</p>'

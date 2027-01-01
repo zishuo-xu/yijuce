@@ -25,6 +25,7 @@ import grading
 import imagechain
 import intent
 import jev
+import livefields
 import localvision
 import modelmeter
 import navigator
@@ -372,6 +373,8 @@ class Runner:
         ):
             return None
         task = case["task"]
+        if livefields.requested(task):
+            return None
         with self.lock:
             key = (task, ())
             item = self.cache.get(key)
@@ -853,7 +856,11 @@ class Runner:
                     d.import_sample(name, src)
                 add("样图准备", clock() - t)
             explorer = None
-            if p.get("navigation"):
+            field_adapter = None
+            if p.get("panel"):
+                field_adapter = livefields.Field(d, p)
+                j["navigation"] = [field_adapter.visit.report]
+            elif p.get("navigation"):
                 if not d.link:
                     raise RuntimeError("动态导航需要能验证前台窗口的 Hypium RPC 连接。")
                 experience = getattr(d, "experience", None)
@@ -918,7 +925,11 @@ class Runner:
                     focus = d.focused_app() if explorer and not opening else None
                     if explorer and not opening and focus not in ("小艺", "桌面"):
                         raise RuntimeError("动态查找开始时未确认前台为小艺或桌面，已保留当前应用。")
-                    if (
+                    if field_adapter:
+                        if not d.link or (not opening and not d.navigation_window()):
+                            raise RuntimeError("请从小艺普通对话的空输入框开始。")
+                        a = opening or d.page()
+                    elif (
                         explorer
                         and p["steps"][1][0] in navigator.OPS
                         and not j.get("conversation")
@@ -971,6 +982,9 @@ class Runner:
                             entry["seconds"] = round(clock() - t0, 3)
                             add("会话准备", clock() - t0)
                         log("已确认 · " + conversation.ACTIONS[action])
+                elif op == "field" and field_adapter:
+                    log("核对专用页面、空输入框与目标语言 · " + " · ".join(args))
+                    a = field_adapter.open(a)
                 elif op == "agent":
                     a = d.select_agent(a, args[0])
                 elif op == "attach":
@@ -990,7 +1004,9 @@ class Runner:
                             and len(j["turns"]) + 1 == p["turns"]
                         ),
                     )
-                    exchange = Exchange(d, message)
+                    exchange = Exchange(field_adapter or d, message)
+                    if field_adapter:
+                        exchange.receipt["field_evidence"] = field_adapter.evidence
                     if request.alternative is not None:
                         exchange.receipt["choice"] = dict(
                             source=request.source, alternative=request.alternative
@@ -1018,16 +1034,34 @@ class Runner:
                         turn["source_turn"] = 1
                         turn["source_sha256"] = j["turns"][0]["preview_sha256"]
                     j["turns"].append(turn)
-                    if kind != "state":
+                    if kind != "state" and not field_adapter:
                         prepare_handoff(d, session, p, j, retain, exchange.message, turn["has_image"])
                     if (
                         kind == "text"
+                        and not field_adapter
                         and isinstance(d, Driver)
                         and d.link
                         and getattr(d, "fast_observe", False)
                     ):
                         ticket = d.grading_ticket = anticipation.prepare(self, j, p, i, usage)
-                    result = exchange.submit()
+                    try:
+                        result = exchange.submit()
+                    except BaseException:
+                        if field_adapter:
+                            spent = clock() - t
+                            trace.update(seconds=round(spent, 3), interrupted=True)
+                            # Unconfirmed submissions never enter latency percentiles.
+                            # Keep the attempted operation and wait visible separately.
+                            paste = field_adapter.paste_start
+                            wait = (
+                                max(0, clock() - paste - field_adapter.last_click)
+                                if paste is not None
+                                else 0
+                            )
+                            add("操作", max(0, spent - wait))
+                            if wait:
+                                add("等回复", wait)
+                        raise
                     a, out, elapsed, cost = result.page, result.value, result.seconds, result.cost
                     scroll = turn.get("reply_evidence", {}).get("scroll_seconds", 0)
                     if scroll:
@@ -1069,6 +1103,27 @@ class Runner:
                         add("截图复核", max(0, clock() - t - elapsed))
                     else:
                         turn["answer"] = j["answer"] = out
+                    if field_adapter:
+                        t0 = clock()
+                        recovery = dict(ok=False, action="field", reason="未能核对返回原页面。")
+                        j["recovery"] = recovery
+                        try:
+                            field_adapter.restore()
+                            recovery.update(
+                                ok=True, reason="已读到稳定结果，确认返回原功能页和小艺普通对话。"
+                            )
+                        except InterruptedError:
+                            raise
+                        except (RuntimeError, ValueError, EOFError, OSError) as ex:
+                            recovery.update(reason=str(ex)[:180])
+                        finally:
+                            spent = clock() - t0
+                            recovery["seconds"] = round(spent, 3)
+                            add("返回小艺", spent)
+                        log(recovery["reason"])
+                        if not livefields.verify(p, turn, j["navigation"], recovery):
+                            v = recheck.unsure("缺少专用页面、原文、稳定结果或返回证据。")
+                            v.update(mode="field", criterion=" · ".join(p["steps"][1][1:]))
                     attached = None
                     if kind != "state" and out is not None:
                         log("已读取本轮" + ("图片预览" if kind == "image" else "稳定回复"))
@@ -1090,7 +1145,10 @@ class Runner:
                         # A local proof can complete immediately and still leave
                         # a valid one-use seed. Slow or intervening work expires it.
                         session.field_offer = d.next_field
-                    if grading.eligible(
+                    evidence_ready = not field_adapter or livefields.verify(
+                        p, turn, j["navigation"], j.get("recovery")
+                    )
+                    if evidence_ready and grading.eligible(
                         j,
                         p,
                         i,
@@ -1103,7 +1161,9 @@ class Runner:
                         j["reason"] = "已采集本轮回复，正在并行验收。"
                         trace["seconds"] = 0
                         break
-                    if grade is not None:
+                    if not evidence_ready:
+                        v = recheck.unsure("原文、译文或返回证据不完整，未提交模型。")
+                    elif grade is not None:
                         v = anticipation.resolve(grade, turn, t)[0]
                         grade = None
                         check()

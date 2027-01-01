@@ -13,6 +13,7 @@ import destinations
 import foreground
 import imagechain
 import lineage
+import livefields
 import localvision
 import navigator
 import quality
@@ -152,7 +153,21 @@ def evaluate(folder, *, semantic=False, planner=None, vision=None, shared_model=
                 **unsure("智能体操作与原始任务不符。"),
                 "seconds": round(time.monotonic() - start, 4),
             }
-    if visit or scoped or j.get("plan", {}).get("destination"):
+    field_plan = livefields.plan(j.get("task", ""))
+    if field_plan or j.get("plan", {}).get("panel") or any(s[0] == "field" for s in steps):
+        if (
+            not field_plan
+            or field_plan != j.get("plan")
+            or not isinstance(observed, list)
+            or len(observed) != 1
+            or not livefields.verify(field_plan, observed[0], j.get("navigation"), j.get("recovery"))
+        ):
+            return {
+                **evidence,
+                **unsure("专用页面、输入、结果或返回记录与原任务不一致。"),
+                "seconds": round(time.monotonic() - start, 4),
+            }
+    elif visit or scoped or livefields.requested(j.get("task", "")) or j.get("plan", {}).get("destination"):
         if (
             not visit
             or visit != j.get("plan")

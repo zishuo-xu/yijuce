@@ -481,6 +481,35 @@ def evaluate(record, step):
     )
 
 
+def confirmed_resume(record, result_ms):
+    """After evaluate(), check the excursion really came back to its parent."""
+    samples = record.get("resumed")
+    if (
+        not isinstance(samples, list)
+        or len(samples) != 2
+        or type(record.get("elapsed_ms")) is not int
+        or type(result_ms) is not int
+        or result_ms < 0
+    ):
+        return False
+    arrived = record["samples"][-1]
+    first, second = samples
+    restore = sum(item["op"] == "restore" for item in record["trace"])
+    for sample in samples:
+        if (
+            not isinstance(sample, dict)
+            or sample.get("header") != "page"
+            or sample.get("foreground") is not True
+            or any(sample.get(k) != arrived[k] for k in ("title", "surface", "hits", "owner", "header"))
+            or type(sample.get("read")) is not int
+            or type(sample.get("ms")) is not int
+            or not arrived["read"] < sample["read"] <= record["reads"] - restore
+            or not arrived["ms"] + result_ms - 1 <= sample["ms"] <= record["elapsed_ms"]
+        ):
+            return False
+    return second["read"] == first["read"] + 1 and 40 <= second["ms"] - first["ms"] <= 3000
+
+
 @dataclass(frozen=True)
 class Opening:
     """Only the public, empty home menu survives an immediate batch boundary."""
@@ -554,111 +583,120 @@ def _settle(driver, action):
     return min(0.45, typical * 1.7)
 
 
-def inspect(driver, step, initial=None):
-    """Observe, select one safe navigation action, then re-observe. Never type."""
-    name = step[1]
-    labels = step[2:]
-    start = time.monotonic()
-    report = dict(
-        version=2,
-        method="destination",
-        inside=name,
-        aim=labels,
-        reads=0,
-        decisions=0,
-        decision_ms=0,
-        samples=[],
-        trace=[],
-        restored=False,
-        resampled=0,
-    )
-    last_page = None
-    host = None
+class Visit:
+    """A bounded excursion. A caller can pause on a verified destination.
 
-    def read():
-        nonlocal last_page
-        if report["reads"] >= 15 or time.monotonic() - start >= 16:
+    Only the current page may provide a control. A nested operation must
+    return to the verified parent and present it again before we can leave.
+    """
+
+    def __init__(self, driver, step, initial=None):
+        self.driver, self.step, self.initial = driver, step, initial
+        self.name, self.labels = step[1], step[2:]
+        self.start = time.monotonic()
+        self.deadline = self.start + 16
+        self.report = dict(
+            version=2,
+            method="destination",
+            inside=self.name,
+            aim=self.labels,
+            reads=0,
+            decisions=0,
+            decision_ms=0,
+            samples=[],
+            trace=[],
+            restored=False,
+            resampled=0,
+        )
+        self.last_page = self.host = self.view = self.controls = None
+        self.visited = set()
+
+    def _read(self, departing=None):
+        if self.report["reads"] >= 15 or time.monotonic() >= self.deadline:
             raise RuntimeError("等待目标页面超时，未重复点击。")
-        driver.check()
+        self.driver.check()
         reusable = bool(
-            not report["reads"]
-            and isinstance(initial, list)
-            and callable(getattr(driver, "fresh_page", None))
-            and driver.fresh_page(initial)
+            not self.report["reads"]
+            and isinstance(self.initial, list)
+            and callable(getattr(self.driver, "fresh_page", None))
+            and self.driver.fresh_page(self.initial)
         )
         if reusable:
-            report["shared_reads"] = 1
+            self.report["shared_reads"] = 1
         if (
-            not report["reads"]
-            and isinstance(initial, Opening)
+            not self.report["reads"]
+            and isinstance(self.initial, Opening)
             and (
-                _eligible(driver)
-                and getattr(driver.link, "observation", None) is initial.serial
-                and 0 <= time.monotonic() - initial.captured < 0.090
+                _eligible(self.driver)
+                and getattr(self.driver.link, "observation", None) is self.initial.serial
+                and 0 <= time.monotonic() - self.initial.captured < 0.090
             )
         ):
-            report["shared_reads"] = report["home_transfer"] = 1
-            view, controls = initial.state, {"menu": initial.button}
+            self.report["shared_reads"] = self.report["home_transfer"] = 1
+            view, controls = self.initial.state, {"menu": self.initial.button}
         else:
-            last_page = initial if reusable else driver.page()
-            view, controls = observe(last_page, name, labels)
-        report["reads"] += 1
-        if not driver.navigation_window():
+            self.last_page = self.initial if reusable else self.driver.page()
+            view, controls = observe(self.last_page, self.name, self.labels)
+        self.report["reads"] += 1
+        if not self.driver.navigation_window():
             raise RuntimeError("小艺不再是活动窗口，已停止。")
         if not view:
-            if reason := surface.blocked(last_page):
-                raise RuntimeError(reason)
-        elif host is not None and view.host != host:
+            if reason := surface.blocked(self.last_page):
+                # A committed result may still be visible as its window closes.
+                # It is never an actionable page or counted as a parent sample.
+                if departing is None or not departing(self.last_page):
+                    raise RuntimeError(reason)
+        elif self.host is not None and view.host != self.host:
             raise RuntimeError("页面所属窗口已改变，未继续。")
         return view, controls
 
-    def sample(view):
+    def _sample(self, view):
         return dict(
             owner="小艺",
-            title=name,
+            title=self.name,
             surface=view.key,
             header=view.title,
             foreground=True,
-            read=report["reads"],
-            ms=round((time.monotonic() - start) * 1000),
+            read=self.report["reads"],
+            ms=round((time.monotonic() - self.start) * 1000),
             hits=[dict(label=label, source=source, role=role) for label, source, role, _ in view.hits],
         )
 
-    def change(before, controls, action, targets):
+    def _change(self, before, controls, action, targets):
         btn = controls.get(action)
         if not btn or not _enabled(btn):
             raise RuntimeError("未定位到唯一可用的导航控件，未点击。")
-        driver.check()
-        driver.tap(btn)
-        if delay := _settle(driver, action):
+        self.driver.check()
+        self.driver.tap(btn)
+        if delay := _settle(self.driver, action):
             time.sleep(delay)
-            report["settle_ms"] = report.get("settle_ms", 0) + round(delay * 1000)
+            self.report["settle_ms"] = self.report.get("settle_ms", 0) + round(delay * 1000)
         candidate = None
         for _ in range(5):
             if candidate and candidate[1] is not None and not delay:
-                remaining = 0.045 - (time.monotonic() - start - candidate[1]["ms"] / 1000)
+                remaining = 0.045 - (time.monotonic() - self.start - candidate[1]["ms"] / 1000)
                 if remaining > 0:
                     time.sleep(min(remaining, 0.045))
-            view, choices = read()
+            view, choices = self._read()
             if view and view.kind in targets:
                 if view.kind == "target":
-                    now = sample(view)
+                    now = self._sample(view)
                     if candidate and candidate[0] == view and now["ms"] - candidate[1]["ms"] < 40:
                         candidate = (view, now)
                         delay = 0
-                        report["resampled"] += 1
+                        self.report["resampled"] += 1
                         continue
                     if not candidate or candidate[0] != view:
                         if candidate:
-                            report["resampled"] += 1
+                            self.report["resampled"] += 1
                         candidate = (view, now)
                         continue
-                    if not view.hits and report["resampled"] < 2:
-                        report["resampled"] += 1
+                    if not view.hits and self.report["resampled"] < 2:
+                        self.report["resampled"] += 1
                         candidate = (view, now)
                         continue
                     if view.hits:
-                        report["samples"] = [candidate[1], now]
+                        self.report["samples"] = [candidate[1], now]
                 elif (
                     view.kind == "sidebar"
                     and action == "menu"
@@ -670,12 +708,12 @@ def inspect(driver, step, initial=None):
                 edge, op, label = _EDGES[(before.kind, view.kind)]
                 if edge != action:
                     raise RuntimeError("页面变化与导航意图不符。")
-                report["trace"].append(
+                self.report["trace"].append(
                     {
                         "op": op,
                         "before": before.key,
                         "after": view.key,
-                        "control": label or name,
+                        "control": label or self.name,
                         "from": before.kind,
                         "to": view.kind,
                         "via": "当前控件",
@@ -684,38 +722,88 @@ def inspect(driver, step, initial=None):
                 )
                 return view, choices
             candidate = None
-            report["resampled"] += 1
+            self.report["resampled"] += 1
             if view and view.kind != before.kind:
                 # An overlay can close a frame before the destination mounts.
                 # Await the outstanding effect without acting on the exposed base.
                 if before.kind == "sidebar" and view.kind in ("main", "target"):
-                    report["base_frames"] = report.get("base_frames", 0) + 1
+                    self.report["base_frames"] = self.report.get("base_frames", 0) + 1
                     continue
                 raise RuntimeError("出现意料之外的页面，未继续操作。")
         raise RuntimeError("未确认页面跳转，未重复点击。")
 
-    try:
-        view, controls = read()
-        if not view or view.kind != "main":
+    def _advance(self):
+        choice = next_action(self.view, self.controls, self.visited)
+        if not choice:
+            return False
+        action, targets = choice
+        if action == "primary" and not any(origin == "target" for origin, _ in self.visited):
+            self.report["note"] = "当前侧栏没有唯一匹配的智能体，未打开其他入口。"
+        self.visited.add((self.view.kind, action))
+        self.view, self.controls = self._change(self.view, self.controls, action, targets)
+        return True
+
+    def enter(self):
+        if self.report["reads"]:
+            raise RuntimeError("已尝试进入目标，未重复操作。")
+        self.view, self.controls = self._read()
+        self.initial = None
+        if not self.view or self.view.kind != "main":
             raise RuntimeError("请从小艺普通对话的空输入框开始。")
-        host = view.host
-        report["origin"] = view.key
-        visited = set()
-        while choice := next_action(view, controls, visited):
-            action, targets = choice
-            if action == "primary" and not any(origin == "target" for origin, _ in visited):
-                report["note"] = "当前侧栏没有唯一匹配的智能体，未打开其他入口。"
-            visited.add((view.kind, action))
-            view, controls = change(view, controls, action, targets)
-        report.update(end=view.key, restored=view.kind == "main" and view.key == report["origin"])
-        if not report["samples"] and "note" not in report:
-            report["note"] = "已进入指定智能体，但没有连续两次读到全部目标控件。"
+        self.host = self.view.host
+        self.report["origin"] = self.view.key
+        while self.view.kind != "target" and self._advance():
+            pass
+        if not self.report["samples"] and "note" not in self.report:
+            self.report["note"] = "已进入指定智能体，但没有连续两次读到全部目标控件。"
+        return self.last_page
+
+    def resume(self, departing=None):
+        """After a nested page, only the exact live parent can authorize returning."""
+        wanted = self.view
+        self.controls = None
+        self.deadline = time.monotonic() + 7
+        if not wanted or wanted.kind != "target" or not self.report["samples"]:
+            raise RuntimeError("没有已确认的目标页面，已停止。")
+        prior = None
+        for _ in range(5):
+            if prior:
+                remaining = 0.045 - (time.monotonic() - self.start - prior["ms"] / 1000)
+                if remaining > 0:
+                    time.sleep(min(remaining, 0.045))
+            current, controls = self._read(departing)
+            if current and current != wanted:
+                raise RuntimeError("返回时没有确认原来的目标页，未继续。")
+            sample = self._sample(current) if current else None
+            if prior and sample and 40 <= sample["ms"] - prior["ms"] <= 3000:
+                self.report["resumed"] = [prior, sample]
+                self.view, self.controls = current, controls
+                return
+            prior = sample
+        raise RuntimeError("无法连续确认来源页，未继续返回。")
+
+    def finish(self):
+        while self._advance():
+            pass
+        self.report.update(
+            end=self.view.key, restored=self.view.kind == "main" and self.view.key == self.report["origin"]
+        )
+        self.report["elapsed_ms"] = round((time.monotonic() - self.start) * 1000)
+        verdict = evaluate(self.report, self.step)
+        if self.report.get("note"):
+            verdict = dict(status="review", reason=self.report["note"])
+        if verdict["status"] == "pass":
+            _remember(self.driver, self.last_page, self.view, self.controls)
+        return self.last_page, verdict, self.report
+
+
+def inspect(driver, step, initial=None):
+    """The inspection path has no mechanism for typing or invoking a feature."""
+    visit = Visit(driver, step, initial)
+    try:
+        visit.enter()
+        return visit.finish()
     except RuntimeError as exc:
-        report["note"] = str(exc)[:220]
-    report["elapsed_ms"] = round((time.monotonic() - start) * 1000)
-    verdict = evaluate(report, step)
-    if report.get("note"):
-        verdict = dict(status="review", reason=report["note"])
-    if verdict["status"] == "pass":
-        _remember(driver, last_page, view, controls)
-    return last_page, verdict, report
+        visit.report["note"] = str(exc)[:220]
+        visit.report["elapsed_ms"] = round((time.monotonic() - visit.start) * 1000)
+        return visit.last_page, dict(status="review", reason=visit.report["note"]), visit.report

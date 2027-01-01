@@ -63,6 +63,14 @@ Full recording uploads require a separate service that accepts inline video data
 
 Try “进入「小艺翻译」智能体，确认「文本翻译」和「同声传译」是否同屏，再返回普通对话。” Start from the main chat with an empty editor. The preview permits zero messages and zero images. The engine looks for a unique entry in the live drawer. It verifies the title and all requested controls twice on the same page, then confirms the return. An intermediate chat title alone cannot pass. The report describes only the controls that were checked.
 
+## Translate in a native text field
+
+Try “在小艺翻译里，把‘Meet me by the north gate at noon.’译成简体中文，核对地点和时间。” Preview the [example](../examples/native-translation.json) with `python bench.py test --case examples/native-translation.json`. Use a single quoted line of up to 360 characters. Start in the empty main chat with RPC and clipboard input enabled.
+
+The engine looks for the named feature and verifies that the field is empty and focused, source detection is automatic, and the current target language matches the request. It leaves language settings unchanged. A paste can start translation immediately, so it consumes one submission from the batch limit and is never retried. Read-only checks can run with a zero limit.
+
+The report shows the input, stable output and return path. The engine checks the original text and two consecutive readings from the output area, then verifies the return to the parent page and main chat. The configured model receives the task, source and translation for evaluation. Missing evidence prevents a pass. This feature covers native text translation only.
+
 ## Goal-directed discovery
 
 Ask for observable controls in one sentence. The plan specifies the evidence to collect. The executor reads the actual hierarchy before choosing a reversible next step, checks it again before tapping, and can backtrack. An unfamiliar subpage can work as long as its controls have recognizable navigation roles and labels. Discovery currently requires the Xiaoyi adapter and Hypium RPC.

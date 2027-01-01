@@ -26,6 +26,8 @@ uv run --frozen bench.py web
 
 The Chinese UI targets Xiaoyi. Tests include multi-turn questions, editing a generated image by text and checking whether the calculator or clock came to the foreground. Advanced navigation requires the [optional RPC component](tools/来源与许可.md). Visual checks send test images to the selected model only when enabled. Tested on Apple Silicon and one HarmonyOS 7.0 device.
 
+To test the native text field, try “在小艺翻译里，把‘Meet me by the north gate at noon.’译成简体中文，核对地点和时间。” A paste can trigger translation immediately and counts as one submission. See the [field checks and limits](docs/guide.en.md#translate-in-a-native-text-field).
+
 Real runs may overwrite the clipboard, create messages and spend image credits. Configured providers receive the data needed for evaluation. Use dedicated test images and [review reports for sensitive content](SECURITY.md) before sharing.
 
 [Contributing](CONTRIBUTING.md) · [Architecture (Chinese)](底层架构.md)

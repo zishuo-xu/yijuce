@@ -147,6 +147,14 @@ while True:
 
 `navigation[].method` 为 `destination` 时，`version` 为 2。查看 `trace` 了解实际经过的页面，`samples` 包含同一目标页上两次独立核查，`restored` 表示已重新核对普通对话。未进入、只看到中间标题、缺少要求的控件或未确认返回均不能判通过。这类目标不支持清理对话、直接按功能键或附带发送指令。
 
+### 在专用页面输入文字
+
+请求仍只提交目标。例如「在小艺翻译里，把‘Meet me by the north gate at noon.’译成简体中文，核对地点和时间。」可直接使用[示例用例](examples/native-translation.json)。预览中 `panel=true`，`destination` 指明功能所在页面，`field` 列出页面、功能名、预期语言。对照 `effects.auto_on_paste` 和 `effects.sends` 检查粘贴是否会触发处理以及最多发送的次数。调用方不能直接提供步骤、控件 ID 或坐标。
+
+- 内置适配目前支持小艺翻译的文本翻译。源语言为自动检测，目标语言必须匹配现有设置。允许一次粘贴，可能改写剪贴板并留下记录。不支持录屏代填、清理会话或自动切换语言。
+- 单条记录 `turns[].field_evidence.samples` 含两次结果采样、原文回显、译文及目标语言。`ms` 从尝试粘贴起算。`navigation[].resumed` 记录返回原功能页后的两次核对，时间从进入流程开始计算。`recovery.ok` 记录最终返回状态。
+- 摘要 `evidence[].input_method` 为 `auto_on_paste`，`result_ms` 是结果采样时间，`returned` 表示已核对返回。收到 `submission=unknown` 时请检查手机，不能据此认为未触发翻译。结果缺失或返回未确认时不会自动重发。
+
 ## 验收与计时边界
 
 - 对话以实际发送的原文和新出现的消息标识为锚点。只提取本轮回答的内容区，排除推荐卡片，并要求出现结束控件和连续两次稳定的文本。回复很长、卡片结构变化或界面切换时可能无法确认，软件会停止，不重发。

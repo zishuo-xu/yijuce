@@ -38,11 +38,12 @@ def effects(plan):
         "images": sum(s[:2] == ["submit", "image"] for s in steps),
         "attachment": "attach" in actions,
         "screen_read": bool(plan.get("screen")),
-        "navigation": any(a in ("seek", "inspect") for a in actions),
+        "navigation": any(a in ("seek", "inspect", "field") for a in actions),
         "app_switch": plan.get("scope") == "state" or any(s[:2] == ["verify", "foreground"] for s in steps),
         "agent": plan.get("agent") or plan.get("destination") or None,
-        "direct_ui": any(a in ("tap", "swipe", "back") for a in actions),
+        "direct_ui": any(a in ("tap", "swipe", "back", "field") for a in actions),
         "continuation": bool(plan.get("context_image")),
+        **({"auto_on_paste": True} if "field" in actions else {}),
     }
 
 
@@ -165,6 +166,15 @@ def summarize(run):
             if t.get("screen_proof")
             else None,
         }
+        field = t.get("field_evidence")
+        if isinstance(field, dict):
+            entry["input_method"] = "auto_on_paste"
+            entry["result_ms"] = [
+                sample["ms"]
+                for sample in field.get("samples", [])
+                if isinstance(sample, dict) and type(sample.get("ms")) is int
+            ]
+            entry["returned"] = field.get("returned") is True and run.get("recovery", {}).get("ok") is True
         if t.get("foreground"):
             entry["foreground_target"] = compact(t["foreground"].get("target"), 64)
             entry["returned"] = run.get("recovery", {}).get("ok") is True

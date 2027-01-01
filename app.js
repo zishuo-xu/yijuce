@@ -24,6 +24,7 @@ const ops = {
   seek: "动态查找",
   inspect: "进入并核对",
   agent: "进入智能体",
+  field: "核对专用输入框与目标语言",
   attach: "选择样图",
   type: "输入",
   choose: "按回复追问",
@@ -344,7 +345,9 @@ function showPlan(node, p) {
           : "需要本机识屏。请先在测试台目录执行 python tools/build_reader.py，再刷新页面。",
       ),
     );
-  if (p.navigation) {
+  if (p.panel) {
+    node.append(el("p", "navHint", "仅在指定页面和目标语言与任务相符时粘贴一次。自动翻译后核对原文、译文并返回，语义验收会发送测试文本和译文。"));
+  } else if (p.navigation) {
     node.append(
       el(
         "p",
@@ -356,7 +359,7 @@ function showPlan(node, p) {
   for (const [action, ...args] of steps) {
     const row = el("div", "step");
     row.append(
-      el("b", "", ops[action] || action),
+      el("b", "", (p.panel && { type: "准备原文", submit: "粘贴一次并观察" }[action]) || ops[action] || action),
       el(
         "span",
         "",
@@ -462,6 +465,11 @@ function showNavigation(job) {
               )
               .join(" · "),
         ),
+      );
+    for (const item of r.resumed || [])
+      section.append(
+        el("p", "navObservation", "+" + (item.ms / 1000).toFixed(2) + " s　返回后核对　" +
+          [item.title, ...item.hits.map((h) => h.label)].join(" · ")),
       );
     section.append(
       el(
@@ -584,7 +592,9 @@ async function show(j) {
         (t, i) =>
           "第 " +
           (i + 1) +
-          ("wait" in t || t.answer || t.observed ? " 轮实际发送　" : " 轮计划输入 · 发送结果尚未确认　") +
+          ("wait" in t || t.answer || t.observed
+            ? t.field_evidence ? " 轮已核对输入原文　" : " 轮实际发送　"
+            : " 轮计划输入 · 发送结果尚未确认　") +
           t.prompt,
       ),
     );

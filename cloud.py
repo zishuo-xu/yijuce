@@ -17,6 +17,7 @@ import destinations
 import dialogue
 import foreground
 import judgment
+import livefields
 import modelmeter
 import navigator
 import output_rules
@@ -388,6 +389,12 @@ def _validate(raw, task, app_name="小艺", *, message_scope=None):
         if state or steps != visit["steps"]:
             raise ValueError("只读核对必须进入原文指定的智能体，不允许增加操作。")
         return visit
+    if app_name == "小艺" and (field_plan := livefields.plan(task)):
+        if state or field_plan["steps"] != steps or DANGER.search(field_plan["prompt"]):
+            raise ValueError(livefields.MISMATCH)
+        return field_plan
+    if app_name == "小艺" and (livefields.requested(task) or raw.get("panel")):
+        raise ValueError(livefields.MISMATCH)
     if not state and foreground.requested(task):
         raise ValueError("打开应用须核验实际前台状态，不能用文字或界面声明替代。")
     if not isinstance(steps, list) or not 2 <= len(steps) <= 24 or steps[0] != ["open", app_name]:
@@ -666,6 +673,12 @@ def plan(task, api=None, *, inputs=None):
         raise ValueError("请填写 1 至 1200 字的测试目标。")
     if not inputs and (visit := destinations.plan(task)):
         return validate(visit, task)
+    if field_plan := livefields.plan(task):
+        if inputs and inputs != [field_plan["prompt"]]:
+            raise ValueError("固定输入与原文不一致，未运行。")
+        return validate(field_plan, task)
+    if livefields.needs_source(task):
+        raise ValueError(livefields.MISMATCH)
     system, payload = PLAN, task
     if destinations.requests_entry(task):
         system += "\n" + destinations.HINT

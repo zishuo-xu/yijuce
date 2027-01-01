@@ -116,6 +116,8 @@ function renderPreview(description) {
     el("span", effects.images ? "creditNote" : "meta", costs.join(" · ")),
   );
   box.replaceChildren(title);
+  if (plan.panel)
+    box.append(el("div", "creditNote", "粘贴后会自动翻译，计入一次发送。工具会覆盖手机剪贴板，核对译文后返回，不切换语言。"));
   if (effects.images)
     box.append(
       el(
@@ -128,7 +130,7 @@ function renderPreview(description) {
   for (const [op, ...args] of plan.steps) {
     let label, details;
     if (op === "type") {
-      label = plan.turns > 1 ? "第 " + ++turn + " 轮" : "发送";
+      label = plan.panel ? "粘贴一次" : plan.turns > 1 ? "第 " + ++turn + " 轮" : "发送";
       details = args[0];
     } else if (op === "choose") {
       label = "条件追问";
@@ -137,7 +139,7 @@ function renderPreview(description) {
       label = "验收";
       details = [modes[args[0]] || args[0], args[1]].filter(Boolean).join(" · ");
     } else if (
-      ["seek", "inspect", "visible", "absent", "tap", "back", "swipe", "agent", "attach"].includes(op)
+      ["seek", "inspect", "visible", "absent", "tap", "back", "swipe", "agent", "field", "attach"].includes(op)
     ) {
       label = "操作";
       details = [ops[op], ...args].filter(Boolean).join(" · ");
