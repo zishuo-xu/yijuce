@@ -10,12 +10,13 @@ import threading
 import time
 import uuid
 from collections import Counter
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from copy import deepcopy
 from functools import partial
 
 import cases
 import conversation
+import dialogue
 import grading
 import modelmeter
 import navigator
@@ -290,8 +291,36 @@ class BatchQueue:
             for c in spec["cases"]
         ]
         unique = dict(zip(keys, spec["cases"]))
+        candidates = []
+        singles = []
+        offer = getattr(self.runner, "offer", None)
+        for key, c in unique.items():
+            proposal = offer(c) if callable(offer) else None
+            if isinstance(proposal, dialogue.Proposal) and not proposal.literal:
+                candidates.append((key, c, proposal))
+            else:
+                singles.append([(key, c, None)])
+        width = dialogue.MAX_GROUP
+        blocks = [candidates[i : i + width] for i in range(0, len(candidates), width)]
+        if len(blocks) > 1 and len(blocks[-1]) == 1:
+            blocks[-1].insert(0, blocks[-2].pop())
+
+        # Queue the independent plans on one bounded pool. Never make a worker
+        # wait on its own pool, or serialize rejected members behind one another.
+        approved = 0
+        grouped = [g for g in blocks if len(g) > 1]
+        singles.extend(g for g in blocks if len(g) == 1)
         with ThreadPoolExecutor(max_workers=planning_width(self.runner, len(unique))) as pool:
-            resolved = dict(zip(unique, pool.map(plan, unique.values())))
+            pending = {
+                pool.submit(meter.call, "plan_group", self.runner.prime, [e[2] for e in g], stop): g
+                for g in grouped
+            }
+            results = {k: pool.submit(plan, c) for g in singles for k, c, _ in g}
+            for done in as_completed(pending):
+                approved += done.result()
+                for k, c, _ in pending[done]:
+                    results[k] = pool.submit(plan, c)
+            resolved = {k: future.result() for k, future in results.items()}
         plans = [deepcopy(resolved[k]) for k in keys]
         sends = sum(p["turns"] for p in plans)
         images = sum(s == ["submit", "image"] for p in plans for s in p["steps"])
@@ -301,6 +330,17 @@ class BatchQueue:
             images=images,
             attachments=sum(p["uses_image"] for p in plans),
             model_usage=meter.summary(),
+            **(
+                {
+                    "planning_groups": dict(
+                        proposed=sum(map(len, grouped)),
+                        approved=approved,
+                        requests=len(grouped),
+                    )
+                }
+                if grouped
+                else {}
+            ),
         )
 
     def resume_skipped(self, uid, body):
@@ -406,6 +446,7 @@ class BatchQueue:
         from engine import default_sample, valid
 
         start = time.monotonic()
+        wall_start = time.time()
         spec = b["spec"]
         uid = b["id"]
         session = BatchConnection()
@@ -418,6 +459,7 @@ class BatchQueue:
 
         def save():
             b["seconds"] = round(time.monotonic() - start, 3)
+            sensing.record_elapsed(b, b["seconds"], time.time() - wall_start)
             self.save(b)
 
         def check():
@@ -456,6 +498,11 @@ class BatchQueue:
                 with self.runner.lock:
                     check()
                     session.current_meter = meters[i]
+                    session.interest = (
+                        navigator.interest(preview["plans"][i + 1 :])
+                        if not any(spec.get(k) for k in conversation.ACTIONS)
+                        else ()
+                    )
                     session.current_ranking = session.next_ranking
                     session.next_ranking = None
                     if (
@@ -540,7 +587,7 @@ class BatchQueue:
                     pending.close()
                 except Exception:
                     b.update(status="error", reason="末轮验收记录未能保存，请检查报告目录。")
-                b["model_usage"] = modelmeter.combine(planning.summary(), *(m.summary() for m in meters))
+                b["model_usage"] = modelmeter.combine(planning, *meters)
                 if not b["released"]:
                     b.update(status="error", reason="无法确认 USB 测试会话已释放。" + b["reason"])
                 for item in b["items"]:

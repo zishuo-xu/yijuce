@@ -21,6 +21,7 @@ NAMES = {
     "agent": "进入智能体",
     "attach": "选择样图",
     "type": "输入",
+    "choose": "按上一轮完整回复选择追问",
     "submit": "发送并观察",
     "verify": "验收",
     "tap": "点击",
@@ -49,6 +50,15 @@ SENSOR_FIELDS = (
     ("screens", "本机识屏次数"),
     ("screen_ms", "本机识屏(ms)"),
 )
+
+
+def clock_note(record):
+    gap = record.get("clock_gap")
+    if type(gap) not in (float, int) or abs(gap) < 1:
+        return ""
+    wall = record.get("wall_seconds")
+    info = f"系统时钟经过 {wall:.2f} 秒，" if type(wall) in (float, int) else ""
+    return info + f"与程序计时相差 {abs(gap):.2f} 秒。请检查电脑睡眠或时钟调整，谨慎比较耗时。"
 
 
 def sensor_line(s):
@@ -190,9 +200,16 @@ def render(f, j):
         + "</div>"
         for c in j.get("checks", [])
     )
-    plan = "".join(
-        "<li>" + e(NAMES[s[0]]) + "　" + e(" · ".join(s[1:])) + "</li>" for s in p.get("steps", [])
-    )
+
+    def describe(s):
+        if s[0] == "choose":
+            return (
+                " ／ ".join("「" + k + "」 → 「" + m + "」" for k, m in zip(s[1::2], s[2::2]))
+                + "。仅按唯一匹配项追问。"
+            )
+        return " · ".join(s[1:])
+
+    plan = "".join("<li>" + e(NAMES[s[0]]) + "　" + e(describe(s)) + "</li>" for s in p.get("steps", []))
     pictures = (
         photo("generated.png", "首轮生成图") if p.get("context_image") else photo("input.png", "输入样图")
     ) + photo("result.png", "同一对话的编辑结果" if p.get("context_image") else "小艺返回预览")
@@ -225,6 +242,19 @@ def render(f, j):
         if p.get("context_image")
         else ""
     )
+    adjustments = "".join(
+        "<li>" + e(change["reason"]) + "</li>"
+        for change in j.get("adaptations", [])
+        if isinstance(change, dict) and change.get("reason")
+    )
+    if adjustments:
+        adjustments = "<h2>执行中的判断</h2><ul>" + adjustments + "</ul>"
+    if j.get("released") is False:
+        subheading += (
+            '<div class="caution">本轮已停止，USB 测试会话释放未确认。请检查连接，不要直接重发。</div>'
+        )
+    if gap := clock_note(j):
+        subheading += '<div class="caution">' + e(gap) + "</div>"
     if j.get("resumption"):
         subheading += '<div class="caution">' + e(j.get("note", "")) + "</div>"
     return f"""<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>一句测 · {app}测试记录 · {status}</title>
@@ -234,7 +264,7 @@ def render(f, j):
 <small>{overlap} {e(j.get("cost") or "")}</small>{e(modelmeter.describe(j.get("model_usage")))}{turns}
 <article>{pictures}</article><small>{note}</small>
 {windows}<h2>验收依据</h2>{checks if checks else e(p.get("expect", ""))}{image_metrics}{origin}
-<h2>模型生成的计划</h2><ol>{plan}</ol>
+{adjustments}<h2>预览与执行计划</h2><ol>{plan}</ol>
 <h2>执行记录</h2>{"".join("<div>" + e(v) + "</div>" for v in j["events"])}<small>{e(j.get("note", "") if not j.get("resumption") else "")}　{e(j["id"])}</small></html>"""
 
 
@@ -418,6 +448,8 @@ def batch_html(batch, load):
         keys.append(f"前台核验 {sums['handoffs']} 次，确认返回 {sums['returned']} 次")
     if batch.get("released") is False:
         keys.append("连接释放未确认")
+    if gap := clock_note(batch):
+        keys.append(gap)
     if batch.get("spec", {}).get("clear_context"):
         keys.append("每条清除上下文")
     if batch.get("spec", {}).get("delete_history"):
@@ -537,6 +569,8 @@ def route_html(job):
                 row += "<br><small>此页命中　" + e(" / ".join(item["present"])) + "</small>"
             rows.append(f"<p>{row}</p>")
         items = []
+        if record.get("shared_from"):
+            rows = [f"<p>复用第 {e(record['shared_from'])} 项的两次观测，单独验收，无重复点击。</p>"]
         if not rows and len(record.get("samples", [])) == 2:
             rows.append("<p>当前页已经满足目标，无需点击。</p>")
         for sample in record.get("samples", []):

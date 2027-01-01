@@ -136,6 +136,8 @@ def align(plan, meta):
     if not meta:
         return plan
     ready(meta)
+    if plan.get("conditional"):
+        raise ValueError("录屏只能锁定已经观察到的输入，无法代替条件追问。")
     p = deepcopy(plan)
     messages = [s[1] for s in p["steps"] if s[0] == "type"]
     expected = inputs_for(meta) or []
@@ -266,6 +268,7 @@ def analyze(clip, api):
             message = json.loads(response.read(2_000_000))["choices"][0]["message"]["content"]
             record = cloud.response_object(message)
     except urllib.error.HTTPError as ex:
+        ex.close()
         raise RuntimeError(f"视频服务返回 HTTP {ex.code}，未改用其他服务。") from None
     except (OSError, KeyError, TypeError, IndexError, ValueError, AttributeError):
         raise RuntimeError("视频服务连接失败或未返回单份有效的 JSON。") from None

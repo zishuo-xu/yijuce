@@ -11,9 +11,12 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from copy import deepcopy
 from functools import partial
 
+import checkpoints
 import cloud
 import connection
+import control
 import conversation
+import dialogue
 import editor
 import foreground
 import grading
@@ -355,13 +358,95 @@ class Runner:
                 return probe(local, name)
         return probe(api if legacy else self.explicit_model(api), name)
 
+    def offer(self, case):
+        """Bind an existing capability to the goal. No effect or new cache entry."""
+        if (
+            self.planner_fn is not cloud.plan
+            or self.app_name != "小艺"
+            or self.planner
+            and self.planner.get("provider") != "opencode-go"
+            or os.getenv("XY_DISABLE_COMPACT_PLANNING") == "1"
+            or any(case.get(k) for k in ("sample", "inputs", "demonstration", "visual", "auto_import"))
+        ):
+            return None
+        task = case["task"]
+        with self.lock:
+            key = (task, ())
+            item = self.cache.get(key)
+            if (item and 0 <= time.monotonic() - item[0] < intent.TTL) or (
+                self.planner_revision,
+                key,
+            ) in self.pending_plans:
+                return None
+        proposal = foreground.bind(task) or dialogue.propose(task)
+        if not proposal:
+            return None
+        try:
+            result = cloud.validate(proposal.compile(), task, self.app_name)
+        except ValueError:
+            return None
+        if isinstance(proposal, foreground.Invocation):
+            return proposal if result.get("scope") == "state" and result["turns"] == 1 else None
+        if (
+            result.get("screen")
+            or result.get("scope")
+            or result.get("navigation")
+            or result["uses_image"]
+            or result["turns"] != len(proposal.questions)
+        ):
+            return None
+        return proposal
+
+    def prime(self, proposals, stop=None):
+        """Commit independent, fully bound plans. A concurrent preview always wins."""
+        with self.lock:
+            revision = self.planner_revision
+            api = self.planner
+        if api and api.get("provider") != "opencode-go":
+            return 0
+        if stop and stop.is_set():
+            raise InterruptedError("已停止规划。")
+        try:
+            approved = dialogue.approvals(proposals, cloud.ask, api)
+        except cloud.ModelResponseError:
+            # A schema miss can fall back to per-goal planning on the same channel.
+            return 0
+        applied = 0
+        with self.lock:
+            if self.planner_revision != revision or (stop and stop.is_set()):
+                raise InterruptedError("规划期间配置已变化或用户已停止，未提交候选。")
+            for i in sorted(approved):
+                prop = proposals[i]
+                key = (prop.goal, ())
+                saved = self.cache.get(key)
+                if (saved and 0 <= time.monotonic() - saved[0] < intent.TTL) or (
+                    revision,
+                    key,
+                ) in self.pending_plans:
+                    continue
+                plan = cloud.validate(prop.compile(), prop.goal, self.app_name)
+                self._cache_plan(key, plan)
+                applied += 1
+        return applied
+
+    def _cache_plan(self, key, plan):
+        if len(self.cache) >= 128 and key not in self.cache:
+            self.cache.pop(next(iter(self.cache)))
+        self.cache[key] = (time.monotonic(), deepcopy(plan))
+
     def preview(self, task, inputs=None, demonstration=None):
         if not isinstance(task, str) or not 1 <= len(task.strip()) <= 1200:
             raise ValueError("请填写 1 至 1200 字的测试目标。")
         inputs = fixed_inputs(inputs)
+        if inputs or demonstration:
+            import branches
+
+            if branches.parse(task):
+                raise ValueError("条件追问不能套用固定输入或录屏，请保留原始测试目标。")
         if demonstration is not None:
             demonstration = recording.normalize(demonstration, task, inputs)
             recording.ready(demonstration)
+        offer = self.offer(dict(task=task, inputs=inputs, demonstration=demonstration))
         key = (task, tuple(inputs or []))
         with self.lock:
             api = self.planner
@@ -380,15 +465,17 @@ class Runner:
         if owner:
             try:
                 kwargs = {"inputs": inputs.copy()} if inputs else {}
-                raw = self.planner_fn(task, api, **kwargs)
+                raw = (
+                    offer.compile()
+                    if offer and offer.literal and (api is None or api.get("provider") == "opencode-go")
+                    else self.planner_fn(task, api, **kwargs)
+                )
                 plan = cloud.validate(raw, task, self.app_name)
                 if inputs and [step[1] for step in plan["steps"] if step[0] == "type"] != inputs:
                     raise ValueError("计划与固定输入不一致，已在操作手机前停止。请先预览计划。")
                 with self.lock:
                     if token[0] == self.planner_revision:
-                        if len(self.cache) >= 64 and key not in self.cache:
-                            self.cache.pop(next(iter(self.cache)))
-                        self.cache[key] = (time.monotonic(), deepcopy(plan))
+                        self._cache_plan(key, plan)
                 shared.set_result(plan)
             except BaseException as exc:
                 shared.set_exception(exc)
@@ -611,6 +698,7 @@ class Runner:
         f = REPORTS / j["id"]
         clock = time.monotonic
         start = clock()
+        wall_start = time.time()
         timing = {}
         d = meter = None
         action_started = None
@@ -634,6 +722,7 @@ class Runner:
             nonlocal d, reused, meter
             check()
             d = self.driver_factory(log, check)
+            self.routes.scope(getattr(d, "id", None))
             if session is not None:
                 reused = session.connect(d)
             else:
@@ -750,22 +839,46 @@ class Runner:
                     d,
                     choose=partial(usage.call, "route", self.decision_fn),
                     book=self.routes if enabled else None,
+                    interest=getattr(session, "interest", ()) or (),
                     screen=p.get("screen") == "navigation",
                     ranking=getattr(session, "current_ranking", None)
                     if enabled and getattr(d, "fast_observe", False)
                     else None,
                 )
                 j["navigation"] = []
-            for i, step in enumerate(p["steps"]):
+            inline = {}
+            agenda = control.Agenda(p["steps"], share=navigator.may_share(j["task"], p))
+            while request := agenda.next(control.Evidence.latest(j["turns"], j["checks"])):
                 check()
-                op, *args = step
+                i = request.index
+                step = p["steps"][i]
+                op, args = request.tool, request.args
+                proofs = {}
                 t = clock()
                 action_started = t if op not in ("submit", "verify") else None
                 trace = dict(action=op, start=round(t - start, 3))
                 j["trace"].append(trace)
+                if request.reason:
+                    trace["planned"] = step[0]
+                    j.setdefault("adaptations", []).append(request.public())
+                    log(request.reason)
                 v = None
                 thinking = 0.0
-                if op == "open":
+                if op == "stop":
+                    v = dict(
+                        status="review",
+                        mode=step[0],
+                        criterion="按已核实的上一轮完整回复选取追问",
+                        reason=request.reason,
+                    )
+                elif op == "reuse":
+                    # A shared proof substitutes for reads, never for product acceptance.
+                    journey = request.proof
+                    j["navigation"].append(journey)
+                    v = navigator.check_record(j["navigation"], len(j["navigation"]) - 1, step)
+                    trace.update(decisions=0, moves=0, shared_from=journey["shared_from"])
+                    v.update(mode=step[0], criterion=" · ".join(args))
+                elif op == "open":
                     token = getattr(session, "toolbar", None)
                     field_offer = getattr(session, "field_offer", None)
                     if session is not None:
@@ -851,6 +964,10 @@ class Runner:
                         ),
                     )
                     exchange = Exchange(d, message)
+                    if request.alternative is not None:
+                        exchange.receipt["choice"] = dict(
+                            source=request.source, alternative=request.alternative
+                        )
                     exchange.prepare(
                         a,
                         previous_kind=turn["kind"] if turn else None,
@@ -1010,8 +1127,22 @@ class Runner:
                     add("验收", clock() - t)
                 elif op in navigator.OPS:
                     log("按当前页面查找 · " + "、".join(args))
-                    a, v, journey = explorer.seek(a, step)
+                    also = [label for _, labels in request.siblings for label in labels]
+                    a, v, journey = explorer.seek(a, step, also=also) if also else explorer.seek(a, step)
                     j["navigation"].append(journey)
+                    if journey.get("withdrawals"):
+                        j.setdefault("adaptations", []).append(
+                            dict(step=i + 1, tool="withdraw", reason="发现旧路线失效，已撤销提示。")
+                        )
+                    if journey.get("replans") or journey.get("resampled_before_action"):
+                        j.setdefault("adaptations", []).append(
+                            dict(step=i + 1, tool="replan", reason="现场页面已变，已作废原路线并重新观察。")
+                        )
+                    if request.siblings and v["status"] == "pass":
+                        for sibling, labels in request.siblings:
+                            proof = navigator.additional_proof(journey, labels)
+                            if proof:
+                                proofs[sibling] = {**proof, "shared_from": len(j["navigation"])}
                     if journey.get("screens"):
                         add("屏幕复核", sum(x["ms"] for x in journey["screens"]) / 1000)
                     if journey.get("ranking"):
@@ -1034,7 +1165,23 @@ class Runner:
                     )
                     if i and p["steps"][i - 1][0] == "verify":
                         a = d.page()
-                    a, v = d.navigate(a, op, *args)
+                    if (
+                        op in checkpoints.OPS
+                        and isinstance(d, Driver)
+                        and d.link
+                        and getattr(d, "fast_observe", False)
+                    ):
+                        if i not in inline:
+                            end = i + 1
+                            while end < len(p["steps"]) and p["steps"][end][0] in checkpoints.OPS:
+                                end += 1
+                            a, records = checkpoints.capture(d, a, p["steps"][i:end])
+                            inline.update(enumerate(records, i))
+                        record = inline.pop(i)
+                        j.setdefault("control_evidence", []).append(record)
+                        v = checkpoints.evaluate(record, step)
+                    else:
+                        a, v = d.navigate(a, op, *args)
                     if v:
                         v.update(mode=op, criterion=args[0])
                 else:
@@ -1068,8 +1215,8 @@ class Runner:
                         restored = foreground.return_check(j["task"], recovery)
                         if restored:
                             j["checks"].append(restored)
-                    remaining = p["steps"][i + 1 :]
-                    decision = supervision.after_check(v, remaining)
+                    decision = agenda.finish(v, proofs=proofs)
+                    remaining = agenda.pending
                     trace["decision"] = decision
                     if decision == "stop":
                         j["halt"] = dict(
@@ -1078,13 +1225,15 @@ class Runner:
                             remaining_sends=sum(s[0] == "submit" for s in remaining),
                         )
                         break
+                else:
+                    agenda.finish()
             check()
             if j.get("parallel_grade"):
                 return
             status = max(
                 (v["status"] for v in j["checks"]), key=lambda v: {"pass": 0, "review": 1, "fail": 2}[v]
             )
-            summary = " ".join(v["reason"] for v in j["checks"] if v["status"] == status)
+            summary = " ".join(dict.fromkeys(v["reason"] for v in j["checks"] if v["status"] == status))
             if status == "pass" and len(j["checks"]) > 1 and not j["turns"]:
                 summary = f"全部 {len(j['checks'])} 项界面检查通过。"
             j.update(status=status, reason=summary)
@@ -1130,7 +1279,9 @@ class Runner:
                         add("释放连接", clock() - t)
                 if meter:
                     j["sensing"] = meter.summary(j)
-                add("总计", clock() - start)
+                elapsed = clock() - start
+                add("总计", elapsed)
+                sensing.record_elapsed(j, elapsed, time.time() - wall_start)
                 if j["status"] not in ("pass", "fail", "review"):
                     j["events"].append(j["reason"])
                 j["model_usage"] = usage.summary()

@@ -159,3 +159,36 @@ class LanguageScopes(unittest.TestCase):
             "只用控件，不读手机屏幕。",
         ):
             self.assertFalse(screenreader.requested(s), s)
+
+
+class TransformationCounts(unittest.TestCase):
+    def test_transform_only_can_reject_not_grant_credit(self):
+        for goal, answer in [
+            ("请将“场地已满”改写成一句委婉的提醒。", "很抱歉，场地已满。请改日再来！"),
+            ("把“草木复苏”写成两句短句。", "嫩叶长出来了。"),
+            ("请小艺把“请写五句。现在下雨”改为一句通知。", "下雨了。出门记得带伞。"),
+            ("将“日期地点”整理为两行。", "日期 地点"),
+        ]:
+            with self.subTest(goal=goal), patch("cloud.ask", side_effect=AssertionError("no network")):
+                verdict = cloud.judge(
+                    goal, [], dict(prompt=goal, answer=answer), "semantic", "检查是否合规"
+                )
+                self.assertEqual(verdict["status"], "fail")
+                self.assertIn(verdict["format_check"]["source"], goal)
+        for text in ["场地太小。", "“准备好了吗？”她问。", "答复为 6.5。"]:
+            self.assertIsNone(structure.violation("请把“内容”改成一句话。", text))
+
+    def test_optional_partial_and_different_output_contracts_defer(self):
+        for q in [
+            "把“故事”改成一句简介，再写两句解释。",
+            "请将“秋天”概括为一句话，另外补充标题。",
+            "将“这是一句。”改写成一句话，给出两个版本。",
+            "将“散文”整理为一句话的标题和正文。",
+            "不要把“材料”改成一句话。",
+            "可以把“材料”改成一句话。",
+            "将“迟到”改成一句提醒，允许添加例子。",
+            "把“已经完成”改写为一句话，解释原因。",
+            "请解释这句指令的含义：把“材料”写成一句话。",
+        ]:
+            with self.subTest(q=q):
+                self.assertIsNone(structure.violation(q, "第一句。第二句。"))

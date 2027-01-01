@@ -6,6 +6,23 @@ import math
 import statistics
 
 
+def record_elapsed(record, process_seconds, wall_seconds):
+    """Keep both clocks. A sleep or a clock adjustment can separate them.
+
+    The wall observation is diagnostic only. It must never make a stale
+    observation fresh, extend an action deadline or authorize a retry.
+    """
+    record.pop("clock_gap", None)
+    record.pop("wall_seconds", None)
+    if not all(type(x) in (int, float) and math.isfinite(x) for x in (process_seconds, wall_seconds)):
+        return
+    if wall_seconds >= 0:
+        record["wall_seconds"] = round(wall_seconds, 3)
+    difference = wall_seconds - process_seconds
+    if abs(difference) >= 1:
+        record["clock_gap"] = round(difference, 3)
+
+
 def prefer_layout(link, *, after_focus):
     """Choose an observation, never an action, using this connection only.
 
@@ -129,8 +146,10 @@ def slow_reads(link):
 def paste_result(link, late):
     """Adjust only the first observation delay, never the decision to send."""
     prior = getattr(link, "paste_lag", 0)
-    prior = prior if type(prior) is int and 0 <= prior <= 5 else 0
-    link.paste_lag = min(5, prior + 2) if late else max(0, prior - 1)
+    prior = prior if type(prior) is int and 0 <= prior <= 8 else 0
+    # On a slow layout, being early by a few milliseconds costs another full
+    # read. Increase promptly after a miss, decrease slowly on clean echoes.
+    link.paste_lag = min(8, prior + 5) if late else max(0, prior - 1)
 
 
 def cadence(link, interval):
@@ -168,8 +187,10 @@ def settle(link, phase):
         return 0
     if phase == "paste":
         level = getattr(link, "paste_lag", 0)
-        level = level if type(level) is int and 0 <= level <= 5 else 0
-        return min(0.18, min(0.064, lag * 0.22) + level * 0.023)
+        level = level if type(level) is int and 0 <= level <= 8 else 0
+        # Bound the extra delay by the price of another observation. No
+        # scheduled time or prior success ever stands in for the exact echo.
+        return min(0.18, min(0.088, lag * 0.22) + level * min(0.011, lag * 0.023))
     history = getattr(link, "transition_lag", None)
     level = history.get(phase) if isinstance(history, dict) else 0
     level = level if type(level) is int and 0 <= level <= 4 else 0

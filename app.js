@@ -26,6 +26,7 @@ const ops = {
   agent: "进入智能体",
   attach: "选择样图",
   type: "输入",
+  choose: "按回复追问",
   submit: "发送并观察",
   verify: "验收",
   tap: "点击",
@@ -198,6 +199,14 @@ async function mediaChanged() {
   if (sample) await picture("thumb", "samples/" + encodeURIComponent(sample));
   else hide("thumb");
 }
+function timingWarning(row) {
+  if (!Number.isFinite(row?.clock_gap) || Math.abs(row.clock_gap) < 1) return "";
+  const wall = Number.isFinite(row.wall_seconds)
+    ? "系统时钟经过 " + row.wall_seconds.toFixed(2) + " 秒，"
+    : "";
+  return wall + "与程序计时相差 " + Math.abs(row.clock_gap).toFixed(2) + " 秒。请检查电脑睡眠或时钟调整。";
+}
+
 function usageLine(usage) {
   if (!usage?.calls) return "";
   const values = Object.entries(usage.providers || {}).map(([id, row]) => {
@@ -216,6 +225,21 @@ function usageLine(usage) {
     else if (id !== "local") words.push("缺少完整计费回执");
     return words.join(" · ");
   });
+  const labels = {
+    plan: "单项规划",
+    plan_group: "合并规划",
+    route: "选路",
+    judge: "文字验收",
+    vision: "图片验收",
+    probe: "连接测试",
+    other: "其他",
+  };
+  const phases = Object.entries(labels)
+    .filter(([id]) => usage.by_phase?.[id])
+    .map(([id, label]) => label + " " + usage.by_phase[id] + " 次");
+  if (Number.isFinite(usage.active_seconds))
+    phases.push("请求用时 " + usage.active_seconds.toFixed(2) + " 秒（并发去重）");
+  if (phases.length) values.unshift(phases.join(" · "));
   const jev = (usage.events || []).filter((e) => e.model?.startsWith("jev-"));
   if (jev.length) {
     const n = (tag) => jev.filter((e) => e.outcome === tag).length;
@@ -283,6 +307,11 @@ async function settings(name) {
   await mediaChanged();
   busy();
 }
+function conditionText(args) {
+  const pairs = [];
+  for (let n = 0; n < args.length; n += 2) pairs.push("「" + args[n] + "」 → 「" + args[n + 1] + "」");
+  return pairs.join("　／　") + "。匹配完整回复后只问一句，没匹配就停止。";
+}
 function showPlan(node, p) {
   node.replaceChildren();
   if (!p) return;
@@ -295,6 +324,7 @@ function showPlan(node, p) {
         ? "共 " +
             steps.length +
             " 步 · " +
+            (p.conditional ? "最多 " : "") +
             p.turns +
             " 次发送" +
             (p.uses_image ? " · 使用一张样图" : " · 不附图") +
@@ -330,9 +360,11 @@ function showPlan(node, p) {
       el(
         "span",
         "",
-        args
-          .map((v, i) => (i === 0 && ["verify", "submit", "swipe"].includes(action) ? modes[v] || v : v))
-          .join(" · ") || (action === "attach" ? "按文件名与缩略图核对" : "返回上一层"),
+        action === "choose"
+          ? conditionText(args)
+          : args
+              .map((v, i) => (i === 0 && ["verify", "submit", "swipe"].includes(action) ? modes[v] || v : v))
+              .join(" · ") || (action === "attach" ? "按文件名与缩略图核对" : "返回上一层"),
       ),
     );
     node.append(row);
@@ -379,7 +411,7 @@ function showNavigation(job) {
     const label = (r.inside ? r.inside + " › " : "") + r.aim.join(" · ");
     section.append(head, el("p", "navGoal", label));
     const steps = el("ol", "navSteps");
-    for (const event of r.trace) {
+    for (const event of r.shared_from ? [] : r.trace) {
       const row = el("li");
       row.append(
         el("b", "", event.control),
@@ -396,7 +428,11 @@ function showNavigation(job) {
         row.append(el("span", "", "此页命中　" + event.present.join(" / ")));
       steps.append(row);
     }
-    if (steps.childElementCount) section.append(steps);
+    if (r.shared_from)
+      section.append(
+        el("p", "navHint", "与第 " + r.shared_from + " 项共用两次观测，已单独核对，未重复点击。"),
+      );
+    else if (steps.childElementCount) section.append(steps);
     else if (r.samples?.length === 2) section.append(el("p", "navHint", "当前页已经满足目标，无需点击。"));
     for (const item of r.samples)
       section.append(
@@ -488,6 +524,26 @@ async function show(j) {
   hide("outcomeHint", !outcome?.detail || running);
   txt("outcomeText", outcome?.detail ? outcome.label + " · " + outcome.detail : "");
   hide("inspectRun", j.status !== "review" || !j.plan);
+  const loopNotes = $("loopNotes");
+  loopNotes.replaceChildren();
+  if (j.released === false) loopNotes.append(el("b", "", "未确认 USB 已释放。请检查连接，不要直接重发。"));
+  if (timingWarning(j)) loopNotes.append(el("div", "", timingWarning(j)));
+  const adjustments = (j.adaptations || []).filter((v) => v?.reason);
+  if (adjustments.length) {
+    loopNotes.append(el("b", "", "执行中的判断"));
+    for (const v of adjustments) loopNotes.append(el("div", "", v.reason));
+  }
+  const modelUsage = j.model_usage;
+  if (!running && Number.isInteger(modelUsage?.calls)) {
+    const calls = modelUsage.calls;
+    const short = ["本次运行请求模型 " + calls + " 次"];
+    if (modelUsage.by_phase?.route) short.push("其中选路 " + modelUsage.by_phase.route + " 次");
+    if (Number.isFinite(modelUsage.active_seconds))
+      short.push("在途 " + modelUsage.active_seconds.toFixed(2) + " 秒（并发去重）");
+    if (j.plan?.conditional) short.push("选择分支在本机完成");
+    loopNotes.append(el("small", "", short.join(" · ")));
+  }
+  hide("loopNotes", !loopNotes.childNodes.length);
 
   hide("download", running);
   hide("meter", !running);
@@ -613,6 +669,7 @@ function lockInputs(inputs, demo = null) {
   hide("plan");
 }
 function recordedInputs(j) {
+  if (j.plan?.conditional) return null;
   if (j.inputs) return j.inputs;
   if (!j.turns?.length || j.plan?.turns !== j.turns.length || j.turns.some((t) => !("wait" in t)))
     return null;

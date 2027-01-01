@@ -9,6 +9,8 @@ import hashlib
 import hmac
 import json
 
+import branches
+import modelmeter
 import supervision
 from batches import measure
 
@@ -48,6 +50,17 @@ def describe(plan):
     """Describe permitted effects and assertions independently of the device layout."""
     return {
         "effects": effects(plan),
+        **(
+            {
+                "choices": [
+                    dict(step=i + 1, options=branches.describe(s))
+                    for i, s in enumerate(plan["steps"])
+                    if s[0] == "choose"
+                ]
+            }
+            if plan.get("conditional")
+            else {}
+        ),
         "messages": [s[1] for s in plan["steps"] if s[0] == "type"],
         "checks": [
             {"kind": s[1], "criterion": s[2]} if s[0] == "verify" else {"kind": s[0], "targets": s[1:]}
@@ -104,15 +117,38 @@ def summarize(run):
         "checks": [],
         "usage": {
             k: run["model_usage"][k]
-            for k in ("calls", "input_tokens", "output_tokens", "charged_usd")
+            for k in (
+                "calls",
+                "input_tokens",
+                "output_tokens",
+                "charged_usd",
+                "active_seconds",
+                "peak_parallel",
+            )
             if k in (run.get("model_usage") or {})
         },
         "next": "wait"
         if status == "running"
         else "inspect_evidence"
-        if uncertain or status in ("review", "error", "stopped")
+        if uncertain or status in ("review", "error", "stopped") or run.get("released") is False
         else "done",
     }
+    if run.get("released") is False:
+        brief["release_confirmed"] = False
+    if "wall_seconds" in run:
+        brief["timing_s"]["wall"] = run["wall_seconds"]
+    if "clock_gap" in run:
+        brief["timing_s"]["clock_gap"] = run["clock_gap"]
+    phases = (run.get("model_usage") or {}).get("by_phase")
+    if isinstance(phases, dict):
+        brief["usage"]["by_phase"] = {
+            k: v for k, v in phases.items() if k in modelmeter.PHASES and type(v) is int and v >= 0
+        }
+    if run.get("adaptations"):
+        brief["adaptations"] = [
+            {k: v for k, v in item.items() if k in ("step", "source", "reason", "tool", "alternative")}
+            for item in run["adaptations"]
+        ]
     for n, t in enumerate(rows, 1):
         text = t.get("answer") or ""
         entry = {

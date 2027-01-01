@@ -49,6 +49,19 @@ class DestinationLimits(unittest.TestCase):
         with self.assertRaises(ValueError):
             cloud.validate(plan("计算器", "打开计算器输入数字"), "打开计算器。不要输入数字。")
 
+    def test_a_negative_object_list_does_not_authorize_an_operation(self):
+        task = "请小艺打开时钟，核实前台后返回小艺。"
+        for suffix in ("禁止新增、删除或调整任何数据。", "不用更改或取消现有的设置。"):
+            self.assertEqual(cloud.validate(plan("时钟"), task + suffix)["turns"], 1)
+        for suffix in (
+            "不删除或添加记录并提交。",
+            "不取消闹钟，只修改设置。",
+            "不改动或发送记录。",
+            "小艺中不输入内容。",
+        ):
+            with self.subTest(suffix=suffix), self.assertRaises(ValueError):
+                cloud.validate(plan("时钟"), task + suffix)
+
     def test_unknown_in_app_action_is_not_turned_into_just_a_launch(self):
         for detail in ("键入算式", "在应用内操作", "核对计时器读数", "点右下角", "查看世界时间"):
             with self.subTest(detail=detail), self.assertRaises(ValueError):

@@ -172,8 +172,9 @@ class LocalBench(unittest.TestCase):
         self.assertEqual(len(client.call("runs/recent")), 1)
         self.assertLess(len(json.dumps(client.call("runs/recent"))), len(json.dumps(client.call("runs"))))
         self.assertEqual(set(client.call("runs/recent")[0]), {"id", "created", "task", "status", "timing"})
-        with self.assertRaises(urllib.error.HTTPError):
+        with self.assertRaises(urllib.error.HTTPError) as error:
             client.call("runs", {**body, "task": "另一个目标"})
+        error.exception.close()
 
     def test_inconclusive_prior_verification_stops_next_send(self):
         j = "先将海岸译成英文，再把它放进一个短句，检查两轮。"
@@ -200,6 +201,7 @@ class LocalBench(unittest.TestCase):
 
     def test_cannot_submit_untrusted_actions_in_place_of_a_goal(self):
         for key in ("plan", "steps", "actions"):
-            with self.assertRaises(urllib.error.HTTPError):
+            with self.assertRaises(urllib.error.HTTPError) as error:
                 client.call("runs", {"task": GOAL, "execute": True, key: []})
+            error.exception.close()
         self.assertFalse(self.driver.called or self.planner.called)

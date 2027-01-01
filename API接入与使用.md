@@ -87,7 +87,7 @@ if probe["ok"]:
 {"steps":[["open","小艺"],["type","将“请准时到达”译成英语。"],["submit","text"],["verify","semantic","英文表达请对方准时到达的原意。"]]}
 ```
 
-语义验收另起一次模型请求，要求 status、reason 和一段可在本轮原文中精确定位的 quote。视觉模型返回 status 和 reason。合法状态为 pass、fail 或 review。验收服务报告异常或不能提供可靠证据时进入待复核。
+开放式语义验收使用模型，要求 status、reason 和一段可在本轮原文中精确定位的 quote。对于用户明确要求的字面值、受限算式或中间自由选择，执行器可根据本机证据直接判定。视觉模型返回 status 和 reason。合法状态为 pass、fail 或 review。验收服务报告异常或不能提供可靠证据时进入待复核。
 
 ## 本机 HTTP API
 
@@ -210,6 +210,16 @@ print(call("batches/" + batch_id)["status"])
 
 GET /v1/state 提供 local_vision_available 与 local_vision_selected。POST /v1/config/local-vision 只接收 `{"enabled":true}` 或 `{"enabled":false}`。选择不会立即加载模型，不能替换已有的自定义视觉服务。模型必须从本机已安装的目录读取，不接受 HTTP 请求提供的二进制路径。使用期间以临时认证密钥保护随机回环端口，验证鉴权和模型加载状态后才发送图片，比较完成后关闭进程。加载失败不会切换其他服务。推理进程关闭不影响文字 API。启用本机视觉只影响验收过程，小艺服务本身仍会处理通过手机提交的测试内容。
 
+## 条件追问与请求计量
+
+预览接口继续接收自然语言目标。客户端不能提交动作数组。条件追问计划包含 `conditional: true` 和一项 `choose`，后面是交替排列的匹配值和用户原文。预览给出最多发送次数，实际发送数可能更少。首轮通过且完整匹配后才选中一项，`turns[].choice` 的 `source` 与 `alternative` 从 1 开始。没有匹配不发追问。复验会重建这次选择。
+
+- `planning_groups` 仅出现在使用合并提议的批量预览中。它记录候选总数 `proposed`、成功写入的提议数 `approved` 和分组请求数 `requests`。实际模型开销以 `model_usage` 的请求事件为准。
+- `model_usage.by_phase` 按 `plan`、`plan_group`、`route`、`judge`、`vision`、`probe` 等分组。`active_seconds` 只累计至少一个请求在途的时间，`peak_parallel` 是同时在途的峰值。跨历史记录缺少统一时钟时不输出这两项。该时间可与手机操作重叠。
+- `navigation[].shared_from` 指向同一任务中一项更早的导航观测，编号从 1 开始。复验会核对它的两次观测是否都能支持当前判断。顺序检查、指定同屏和本机识屏不走该复用路径。
+
+[流程与限制](docs/agent-loop.md)
+
 ## 0.4 接口增补
 
 | 方法与路径 | 合约 |
@@ -297,6 +307,8 @@ GET /v1/state 提供 local_vision_available 与 local_vision_selected。POST /v1
 
 | 字段 | 读法 |
 | --- | --- |
+| `wall_seconds`、`clock_gap` | 单项和批次同时记录程序计时和系统时钟经过的秒数。两者相差至少一秒时，`clock_gap` 为后者减前者。系统时钟倒退导致负耗时时，省略 `wall_seconds`。旧报告保留原值。 |
+| `released` | `true` 表示本次已确认释放，`false` 表示未确认。单项为 `null` 时由同一批次暂时保有连接，应查批次最终状态。不要仅凭释放错误重发原指令。 |
 | `summary.first_decisions` | 状态为 `pass` 或 `fail` 且没有未确认发送的条数。除以 `summary.total` 得首判覆盖率。单独标注参考答案才可计算判定准确率。 |
 | `summary.within_4s` | 操作严格小于 4.000 秒的条数。完整计时不足时同时看已计时数量与计划总数。P95 采用升序最近秩，不插值。 |
 | `summary.within_5s` | 手机操作耗时不超过 5 秒的条数。分母为 `summary.timing.interaction.n`。包括有计时的待复核，排除异常、未执行和未确认发送。 |
@@ -353,7 +365,7 @@ print(client.call("state")["planner"])
 ### 如何解释用量
 
 - 单条预览可将原有请求体发送至 `POST /v1/plan/usage`，响应包含 `plan` 和 `model_usage`。旧接口 `POST /v1/plan` 仍只返回计划。
-- 批量预览、单条运行和批次结果中的 `model_usage` 按接口实际请求计数。`events` 只存模型、通道、阶段、耗时、用量、计费回执和决策归属等元数据。`providers` 汇总同一通道。`plan` 是规划，`route` 是选路，`judge` 是验收，`vision` 是图片核验。模型请求可能并行，耗时不能直接相加。
+- 批量预览、单条运行和批次结果中的 `model_usage` 按接口实际请求计数。`events` 只存模型、通道、阶段、耗时、用量、计费回执和决策归属等元数据。`providers` 汇总同一通道。`plan` 是单项规划，`plan_group` 是合并规划，`route` 是选路，`judge` 是文字验收，`vision` 是图片核验。模型请求可能并行，耗时不能直接相加。
 - `accepted` 代表采纳，`escalated` 表示交回文字模型，`abstained` 表示制止导航。采纳前仍须核对当前页面或原文。置信度是决策信号，不能当作实测准确率。
 - API 调用先预览再执行时，应把首次预览的 `model_usage` 单独记入冷启动总成本。命中计划缓存没有新请求。计量不追溯导入的旧记录、其他会话或未单独计量的辅助工具。
 - [Go 回执](https://opencode.ai/docs/console/api/inference/)中的 `list_cost`、`allowance`、`cost` 分别映射为 `list_usd`、`allowance`、`charged_usd`。前者是标价，中间是计划额度扣减，后者是额外扣款。不能相加。`null` 表示不完整或未知。TypeSafe 直连按[公开输入价](https://docs.typesafe.ai/models)估算，按请求日记录，实际以服务方账单为准。小艺积分只按手机回执独立统计。

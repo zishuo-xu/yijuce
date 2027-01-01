@@ -220,6 +220,46 @@ def _unique(rows):
     return rows[0] if len(rows) == 1 else None
 
 
+def embedded_prompt(page):
+    """Detect an app-hosted local question field. It is never a chat composer.
+
+    Some tabs use two nested navigation destinations persistently. A transition
+    exposes siblings instead. Recognize containment, not a tab's content, name
+    or position, and expose no answers, captions or navigation candidates.
+    """
+    app = owned(page)
+    if not by(app, "chat_host_node.root") or by(app, "id_text_input") or by(app, "agentName"):
+        return False
+    if any(by(app, k) for k in ("chat_page.content_view.plus", "send_area_add_button")):
+        return False
+    editor = _unique([n for n in app if n.get("type") in EDITORS])
+    if (
+        not editor
+        or editor.get("type") != "TextInput"
+        or not re.fullmatch(r"[A-Za-z0-9_]{1,60}_global_keyboard_outer", editor.get("id", ""))
+        or editor.get("focused") not in ("false", False)
+        or editor.get("text") != ""
+        or editor.get("value")
+        or not _enabled(editor)
+        or content(editor)
+        or blocked(page)
+    ):
+        return False
+    path = editor.get("_ancestors", ())
+    anchors = ["chat_host_node.root", "chat_input.wrapper", "chat_input.text_input_box"]
+    if [k for _, k in path if k in anchors] != anchors:
+        return False
+    for name in anchors:
+        root = _unique([n for n in app if n.get("id") == name])
+        if not root or not inside(editor["b"], root["b"]):
+            return False
+    return bool(
+        sum(t == "NavDestination" for t, _ in path) == 2
+        and sum(n.get("type") == "NavDestination" for n in app) == 2
+        and any(n.get("type") == "Tabs" and n.get("id") == "home_page_card_tabs" for n in app)
+    )
+
+
 def project(page, targets, within=None):
     """Extract role-based navigation affordances. The goal never maps to a sequence of taps."""
     app = owned(page)
@@ -228,7 +268,18 @@ def project(page, targets, within=None):
     inputs = [n for n in app if n.get("id") == "id_text_input"]
     dialog = bool(len(inputs) == 1 and not bar and not plus)
     overlay = bar or plus
+    if not overlay and not dialog and by(app, "chat_host_node.root") and embedded_prompt(page):
+        field = next(n for n in app if n.get("type") == "TextInput")
+        return Snapshot(
+            key_for(["nested", field["id"]]), False, "内嵌问答", {}, [], True, None, frozenset()
+        )
     visible = [n for n in app if not content(n) and (not overlay or inside(n["b"], overlay["b"]))]
+    if overlay and any(overlay["id"] == k for n in visible for _, k in n.get("_ancestors", ())):
+        visible = [
+            n
+            for n in visible
+            if n is overlay or any(overlay["id"] == k for _, k in n.get("_ancestors", ()))
+        ]
     kind = "侧栏" if bar else "浮层" if plus else "对话" if dialog else "应用内页面"
     names = {norm(v): v for v in targets}
     options = []

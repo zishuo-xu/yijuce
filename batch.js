@@ -315,6 +315,7 @@ qbind("batchPreview", async () => {
         "p",
         over ? "warning" : "planCounts",
         "预览 · " +
+          (p.plans.some((plan) => plan.conditional) ? "最多 " : "") +
           p.sends +
           " 次发送 · " +
           p.attachments +
@@ -325,6 +326,16 @@ qbind("batchPreview", async () => {
       ),
     );
     box.append(el("small", "studioNote", usageLine(p.model_usage) || "本次预览没有新增模型请求。"));
+    if (p.planning_groups?.requests) {
+      const { requests, approved, proposed } = p.planning_groups;
+      box.append(
+        el(
+          "small",
+          "studioNote",
+          `已用 ${requests} 次请求检查 ${proposed} 条候选，采用 ${approved} 条，其余已分别规划。`,
+        ),
+      );
+    }
     const pendingVisual = p.plans
       .map((z, i) =>
         z.steps.some((step) => step[0] === "verify" && step[1] === "review") &&
@@ -448,6 +459,8 @@ function renderQueue(data) {
       t.total?.n ? "单条总计 P95 " + seconds(t.total.p95) : null,
       measured.length ? "操作最慢 " + seconds(t.interaction?.maximum, 3) : null,
       observed,
+      data.released === false ? "批次结束时未确认 USB 已释放" : null,
+      timingWarning(data),
       usageLine(data.model_usage),
       s.grade_overlap ? "验收与后续任务重叠 " + seconds(s.grade_overlap) : null,
       s.sensing ? sensorLine(s.sensing) : null,
@@ -699,6 +712,8 @@ async function showComparison(base) {
       .filter(([, n]) => n > 0)
       .map(([status, n]) => (labels[status] || status) + " " + n);
     if (detail.length) parts.push(label + " " + detail.join("、") + "。");
+    if (side.released === false) parts.push(label + "批次结束时未确认 USB 已释放。");
+    if (side.clock_gap) parts.push(label + "存在计时差异，请核对原批次的系统时钟和程序计时。");
     if (side.model_usage?.calls) parts.push(label + " " + usageLine(side.model_usage) + "。");
     if (side.continuations?.length)
       parts.push(

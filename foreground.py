@@ -6,6 +6,7 @@ selector is accepted from a case, prompt, model, or observation.
 
 import re
 import time
+from dataclasses import dataclass
 
 SOURCE = "小艺"
 APPS = {"计算器": "com.huawei.hmos.calculator", "时钟": "com.huawei.hmos.clock"}
@@ -38,10 +39,36 @@ _LAST_LIMIT = re.compile(
 )
 
 
+# A location expressed before the negative verb must refer to the *same*
+# destination. A generic "no input" remains binding on the whole request.
+_NEGATION = r"(?:请勿|不要|禁止|不得|不许|不必|无需|别|不用|不)"
+_DESTINATION_LIMIT = re.compile(
+    rf"[，,。；;](?:在)?(?P<where>{_NAMES}|(?:该|此|目标)(?:应用|软件|界面))(?:中|里|内)"
+    + _NEGATION
+    + r"(?:再|进行)?(?:填写|键入|录入|输入|填入)(?:任何|其他|额外)?(?:东西|内容|文本|文字|字符|数字|数值|表达式)[。.!！]?$"
+)
+_CHANGE = r"(?:创建|新增|设置|添加|修改|更改|调整|删除|取消|设定)"
+_OBJECT_LIMIT = re.compile(
+    r"[，,。；;]"
+    + _NEGATION
+    + _CHANGE
+    + r"(?:(?:或|和|、|以及)"
+    + _CHANGE
+    + r"){0,3}(?:任何|新的?|现有的?)?(?:设置|闹钟|记录|数据)[。.!！]?$"
+)
+
+
 def _launch_request(task):
     text = re.sub(r"\s+", "", task)
-    match = _LAST_LIMIT.search(text)
-    return text[: match.start()] if match and re.search(_ACTION, text[: match.start()], re.I) else text
+    match = _LAST_LIMIT.search(text) or _DESTINATION_LIMIT.search(text) or _OBJECT_LIMIT.search(text)
+    if match:
+        before = text[: match.start()]
+        launch = re.search(_ACTION, before, re.I)
+        if launch and (
+            match.groupdict().get("where") not in APPS or match.group("where") == command_target(launch[0])
+        ):
+            return before
+    return text
 
 
 def message_scope(task, steps):
@@ -89,7 +116,7 @@ def launch_context(task, prompt, quote=None, *, checked=False):
     if not first or command_target(first[0]) != command_target(prompt):
         return False
     prefix = compact[: first.start()]
-    # We have no branching executor. A question about the current state is
+    # An app launch cannot be a choice. A question about the current state is
     # also different from an instruction to change it.
     if re.search(r"如果|假如|除非|否则|倘若|要是|若是|若有|若无|(?:不对|有误|失败)(?:后|就|再)", prefix):
         return False
@@ -124,7 +151,7 @@ def launch_context(task, prompt, quote=None, *, checked=False):
 # Use a deterministic, advancing scan rather than a nested quantified regex.
 _FOCUS_TERMS = (
     r"确认|验证|验收|核验|证实|证明|检查|观察|看下|看看|核对|核实|判断|监测|检验|识别|对照|查看|确定|看"
-    r"|是否|是不是|有没有|能否|有无|正确|完成|结束|成功|正常|到位|真的|真正|确实|实际|稳定|持续|已经|已|仍然|当前|现在|最终|最后|只需|就行"
+    r"|要|是否|是不是|有没有|能否|有无|正确|完成|结束|成功|正常|到位|真的|真正|确实|实际|稳定|持续|已经|已|仍然|当前|现在|最终|最后|只需|就行"
     r"|系统|手机|设备|应用程序|目标|应用|软件|程序|窗口|焦点|前台|界面|页面|状态|切换|切到|切至|跳转|跳到|跳过去|显示|激活|处于|获得|取得|拿到|拥有|进入|打开|启动|拉起|唤起"
     r"|回到|返回|回来|退回|切回|回去|回|恢复|原来|原|对话|小艺|然后|接着|之后|并且|随后|帮我|一下|请|那边|那里|它|再|并|去|后|了|上|到|在|是|为|的|用|从|至|吧|吗|中|地|得|能|否|有|把"
     r"|声明|回答|回复|显示|提示|文字|不算|只|仅|光|说|APP"
@@ -171,6 +198,46 @@ def authorize(task, prompt, target):
         raise ValueError(
             "仅能核验应用是否切入前台并返回。目标还包含无法用焦点窗口证明的条件，已在发送前停止。"
         )
+
+
+@dataclass(frozen=True)
+class Invocation:
+    """A single registered command with a device-verifiable postcondition."""
+
+    command: str
+    target: str
+    literal = True
+
+    def compile(self):
+        return dict(
+            scope="state",
+            steps=[
+                ["open", SOURCE],
+                ["type", self.command],
+                ["submit", "state"],
+                ["verify", "foreground", self.target],
+            ],
+        )
+
+
+def bind(task):
+    """Admit only an unambiguous imperative. Do not paraphrase or invent commands."""
+    if not isinstance(task, str) or len(task) > 360 or any(c in task for c in "\n\r\t?？"):
+        return None
+    hit = re.search(_ACTION, task, re.I)
+    if not hit or not re.fullmatch(
+        r"(?:请|麻烦|让|帮我|给我|通过|用|请你|直接|在|里|中|小艺|，|,| ){0,10}", task[: hit.start()]
+    ):
+        return None
+    command = hit[0]
+    target = command_target(command)
+    if not target or not launch_context(task, command):
+        return None
+    try:
+        authorize(task, command, target)
+    except ValueError:
+        return None
+    return Invocation(command, target)
 
 
 def planning_hint(task):
@@ -365,7 +432,8 @@ def restore(d, data):
     ):
         return result(False, "none", "当前焦点不符合安全返回条件，未操作其他应用。")
     d.ui("keyEvent", "Back")
-    end = time.monotonic() + 3.5
+    returned_at = time.monotonic()
+    end = returned_at + 3.5
     desk_since = None
     while time.monotonic() < end:
         d.check()
@@ -383,5 +451,8 @@ def restore(d, data):
             desk_since = None
         if name not in (current, HOME, UNKNOWN):
             break
-        time.sleep(0.14)
+        # A focus observation reads only a public app alias. During the
+        # initial transition use a short poll, never a second Back gesture.
+        fast = getattr(d, "fast_observe", False) is True and time.monotonic() - returned_at < 0.65
+        time.sleep(0.07 if fast else 0.14)
     return result(False, "back", "返回一次后未确认小艺焦点，已保留现场。")

@@ -91,3 +91,110 @@ class CrossPage(unittest.TestCase):
         d = driver(chat("未发送的草稿"))
         with self.assertRaisesRegex(RuntimeError, "草稿"):
             d.chat(initial=drawer())
+
+
+class NestedQuestionHosts(unittest.TestCase):
+    """A local search composer with the same visual affordance as a chat editor."""
+
+    @staticmethod
+    def host(prefix="tab"):
+        names = ["chat_host_node.root", "chat_input.wrapper", "chat_input.text_input_box"]
+        route = (("NavDestination", ""), ("Navigation", "inner"), ("NavDestination", ""))
+        hosts = tuple(("Stack", key) for key in names)
+        return [
+            box("", "NavDestination", [1, 1, 721, 1082], bundleName=device.APP),
+            box("", "NavDestination", [1, 1, 721, 1082], _ancestors=route[:2]),
+            box("home_page_card_tabs", "Tabs", [4, 120, 708, 1081]),
+            box("", "Text", [28, 130, 133, 158], "非目标内容"),
+            *[box(key, "Stack", [27, 850, 695, 1060]) for key in names],
+            box(
+                prefix + "_global_keyboard_outer",
+                "TextInput",
+                [50, 900, 600, 958],
+                focused="false",
+                _ancestors=route + hosts,
+            ),
+        ]
+
+    def test_identify_nested_function_but_never_export_its_content(self):
+        import surface
+
+        for name in ("library", "tool1", "nested_branch"):
+            page = self.host(name)
+            view = surface.project(page, ["非目标内容"])
+            self.assertTrue(view.backable)
+            self.assertFalse(view.hits or view.choices or view.labels or view.base or view.overlapping)
+            self.assertNotIn("非目标内容", repr(view))
+
+    def test_new_shell_start_and_deriving_next_action_from_each_page(self):
+        from unittest.mock import patch
+
+        from test_discovery import Lab, home
+
+        for cover in ("bar", "home"):
+            dock = self.host()
+            sidebar = dock + drawer()[3:-1]
+            section = (("Stack", "SideBarView"),)
+            for n in sidebar[len(dock) + 1 :]:
+                n["_ancestors"] = section
+            primary = agentui.primary_entry(sidebar)
+            self.assertIsNotNone(primary)
+            primary["id"] = "row"
+            lab = Lab(
+                {"home": home(), "local": dock, "bar": sidebar}, {("bar", "row"): "home"}, where="home"
+            )
+            if cover == "bar":
+                lab.stack.append("bar")
+            lab.stack.append("local")
+            with patch("navigator.time.sleep"):
+                restored = device.Driver.chat(lab, initial=lab.page())
+            self.assertTrue(device.by(restored, "id_text_input"))
+            self.assertEqual(lab.actions, ["返回", "row"] if cover == "bar" else ["返回"])
+            self.assertNotIn("非目标内容", str(lab.entry_recovery))
+
+    def test_drafts_transitions_and_masquerading_controls_stay_untouched(self):
+        from test_discovery import Lab
+
+        import surface
+
+        for fault in (
+            "draft",
+            "focus",
+            "overlay",
+            "mutation",
+            "foreign",
+            "sibling",
+            "composite",
+            "ambiguous",
+        ):
+            p = self.host()
+            ed = p[-1]
+            if fault == "draft":
+                ed["text"] = "未完成"
+            if fault == "focus":
+                ed["focused"] = "true"
+            if fault == "overlay":
+                p.append(box("", "Dialog", [180, 510, 280, 680]))
+            if fault == "mutation":
+                p.append(box("send_hot_area", "Button", [180, 510, 280, 680]))
+            if fault == "foreign":
+                ed["owner"] = "alien"
+            if fault == "sibling":
+                ed["_ancestors"] = ed["_ancestors"][1:]
+            if fault == "composite":
+                ed["_ancestors"] += (("Row", "message_item"),)
+            if fault == "ambiguous":
+                p.append(ed.copy())
+            self.assertFalse(surface.embedded_prompt(p))
+            d = Lab({"home": p}, {})
+            with self.assertRaises(RuntimeError):
+                device.Driver.chat(d, initial=d.page())
+            self.assertEqual(d.actions, [])
+
+    def test_background_intersecting_sidebar_is_not_its_primary_entry(self):
+        q = drawer()
+        q[6]["_ancestors"] = (("Row", "elsewhere"),)
+        self.assertIsNone(agentui.primary_entry(q))
+        q = drawer()
+        q.append(box("extra", "Switch", [20, 130, 55, 165]))
+        self.assertIsNone(agentui.primary_entry(q))

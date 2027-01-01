@@ -42,3 +42,35 @@ class OwnerTest(unittest.TestCase):
             )
             self.assertEqual(b["status"], "review")
         arb.assess.assert_not_called()
+
+
+class DirectedEvidence(unittest.TestCase):
+    def test_one_way_rule_is_a_countermodel_not_a_replacement_verdict(self):
+        q = "所有白鲸都是哺乳动物。有一种哺乳动物生活在水里，能否确定它是白鲸？"
+        a = "不行，生活在水里并不说明它就是白鲸。"
+        call = dict(
+            status="pass", quote=a, checks=[True], scope="reply", reason="没有从必要条件反推充分条件。"
+        )
+        with patch("cloud.ask", return_value=call) as request:
+            result = cloud.judge(q, [], dict(prompt=q, answer=a), "semantic", "检查推理")
+        self.assertEqual(result["status"], "pass")
+        self.assertEqual(request.call_count, 1)
+        data = request.call_args.args[1]
+        measured = data["measured"]
+        self.assertEqual(measured["one_way_rules"][0]["antecedent"], "白鲸")
+        self.assertEqual(measured["one_way_rules"][0]["consequent"], "是哺乳动物")
+        self.assertTrue(all(v in a for v in measured["claims_to_check"]))
+        self.assertNotIn("expected", measured)
+        self.assertEqual(data["observed"]["answer"], a)
+
+    def test_skip_uncertain_directions_and_unrelated_tasks(self):
+        import judgment
+
+        for label, text in [
+            ("翻译这段材料", "所有来访人员均需登记。"),
+            ("请核对推理", "所有报名者都可能到场。"),
+            ("请核对推理", "并非所有参会人都来自一线。"),
+            ("请核对推理", "“所有花都会开”这句话不对。"),
+            ("请核对推理", "只有在实验室登记后才能取用。"),
+        ]:
+            self.assertNotIn("one_way_rules", judgment.facts(label, text, "例子。"))

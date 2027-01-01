@@ -299,7 +299,9 @@ class Driver(Phone):
         except BusyDevice:
             raise
         except (OSError, RuntimeError, ValueError, EOFError):
-            candidate.close()
+            if not candidate.close():
+                self.link = candidate
+                raise RuntimeError("快速连接初始化失败，资源释放未确认，已停止。") from None
             self.link = None
 
     def warmup(self, *, field_only=False):
@@ -559,9 +561,15 @@ class Driver(Phone):
         self.just_launched = True
         self.click([b["left"], b["top"], b["right"], b["bottom"]])
         import agentui
+        import surface
 
         return self.until(
-            lambda a: bundle(a, APP) and (by(a, "id_text_input") or agentui.on_agent(a, "小艺修图")),
+            lambda a: (
+                bundle(a, APP)
+                and (
+                    by(a, "id_text_input") or agentui.on_agent(a, "小艺修图") or surface.embedded_prompt(a)
+                )
+            ),
             "未进入小艺输入界面。",
             6,
         )
@@ -592,12 +600,17 @@ class Driver(Phone):
         )
 
         import agentui
+        import surface
 
         def in_chat(page):
             return bundle(page, APP) and by(page, "id_text_input")
 
         def known_page(page):
-            return in_chat(page) or agentui.on_agent(page, "小艺修图")
+            return (
+                in_chat(page)
+                or agentui.on_agent(page, "小艺修图")
+                or (self.link and surface.embedded_prompt(page))
+            )
 
         def icon(page):
             return next(
@@ -665,7 +678,9 @@ class Driver(Phone):
         if agentui.on_agent(a, "小艺修图"):
             a = agentui.to_primary(self, a)
         elif (
-            self.link and bundle(a, APP) and (by(a, "SideBarView") or by(a, "chat_page.content_view.plus"))
+            self.link
+            and bundle(a, APP)
+            and (by(a, "SideBarView") or by(a, "chat_page.content_view.plus") or surface.embedded_prompt(a))
         ):
             from navigator import return_to_chat
 

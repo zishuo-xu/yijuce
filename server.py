@@ -107,7 +107,7 @@ class Handler(BaseHTTPRequestHandler):
         if not post and path == "/favicon.ico":
             return self.send(b"", 204, "image/x-icon")
         if not post and path == "/health":
-            return self.send({"service": "xiaoyi-bench", "version": "0.11.0"})
+            return self.send({"service": "xiaoyi-bench", "version": "0.12.0"})
         auth = hmac.compare_digest(
             self.headers.get("Authorization", "").encode(), ("Bearer " + TOKEN).encode()
         )

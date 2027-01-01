@@ -28,6 +28,8 @@ class Link:
         self.sock = self.stream = None
         self.stats = {}
         self.setup = 0
+        self.clock_offset = time.time() - time.monotonic()
+        self.suspended = False
 
     def open(self):
         t = time.perf_counter()
@@ -71,6 +73,14 @@ class Link:
                 time.sleep(0.045)
 
     def request(self, method, params):
+        # A suspended host can resume with the same monotonic timestamp on
+        # macOS. A stale frame must not authorize a new action. A touch already
+        # started still needs its release, even on a clock discontinuity.
+        if abs((time.time() - time.monotonic()) - self.clock_offset) >= 1:
+            self.suspended = True
+        if self.suspended and not (method == "Gestures" and params["api"] == "touchUp"):
+            self.observation = None
+            raise RuntimeError("测试期间系统时钟跳变或电脑睡眠，已停止操作，未自动重发。")
         # Opaque lifetime token. Any new interaction invalidates an opening.
         self.observation = object()
         t = time.perf_counter()
@@ -158,26 +168,53 @@ class Link:
         remaining = self.phone.shell("rm -f " + " ".join(paths) + "; " + verify + "; " + cmd)
         return self.name not in remaining
 
+    def _unforward(self):
+        # Use only the exact pair we created. An acknowledgement can be lost
+        # after HDC removes it, so query the table before attempting it again.
+        try:
+            self.phone.call("fport", "rm", self.port, UISOCK)
+        except RuntimeError:
+            pass
+        rows = self.phone.call("fport", "ls").strip().splitlines()
+        if rows == ["[Empty]"]:
+            return True
+        if not rows:
+            return False
+        for line in rows:
+            fields = line.split()
+            if not any(
+                v.startswith(("tcp:", "localabstract:", "localfilesystem:", "dev:")) for v in fields
+            ):
+                return False
+            if self.port in fields and UISOCK in fields:
+                return False
+        return True
+
     def close(self):
         self.disconnect()
-        clean = True
-        if self.port:
-            try:
-                self.phone.call("fport", "rm", self.port, UISOCK)
-            except RuntimeError:
-                clean = False
-            self.port = None
-        # A delayed host can lose a cleanup acknowledgement. Only retry the
-        # teardown of this session, never a key, paste, click or model request.
-        if self.pushed:
-            for _ in range(2):
+        # Retry teardown only, with a short reconnect window. Never retry a
+        # gesture or model request. Keep unresolved handles visible to callers.
+        deadline = time.monotonic() + 3.0
+        for delay in (0.0, 0.16, 0.48, 1.05):
+            if not self.port and not self.pushed:
+                return True
+            if delay:
+                if time.monotonic() + delay > deadline:
+                    break
+                time.sleep(delay)
+            if self.port:
+                try:
+                    if self._unforward():
+                        self.port = None
+                except RuntimeError:
+                    pass
+            if self.pushed:
                 try:
                     if self._reap():
                         self.pushed = False
-                        break
                 except RuntimeError:
-                    continue
-        return clean and not self.pushed
+                    pass
+        return not self.port and not self.pushed
 
 
 class BatchConnection:

@@ -6,7 +6,9 @@ import json
 import time
 from pathlib import Path
 
+import checkpoints
 import cloud
+import control
 import foreground
 import imagechain
 import lineage
@@ -122,6 +124,17 @@ def evaluate(folder, *, semantic=False, planner=None, vision=None, shared_model=
     steps = j.get("plan", {}).get("steps", [])
     checks = []
     evidence = {"id": j["id"], "recovered": False, "checks": checks}
+    if j.get("plan", {}).get("conditional") or any(s[0] == "choose" for s in steps):
+        try:
+            canonical = cloud.validate(j["plan"], j["task"])
+            if not canonical.get("conditional") or canonical["steps"] != steps:
+                raise ValueError
+        except (KeyError, TypeError, ValueError):
+            return {
+                **evidence,
+                **unsure("条件分支与原始目标不符。"),
+                "seconds": round(time.monotonic() - start, 4),
+            }
     planned_turns = sum(step[0] == "submit" for step in steps)
     # Older agent plans kept the explicit action without a separate summary field.
     ordinary_pair = j.get("plan", {}).get("context_image") and not any(step[0] == "agent" for step in steps)
@@ -130,15 +143,37 @@ def evaluate(folder, *, semantic=False, planner=None, vision=None, shared_model=
         screen = "reply" if planned_turns else "navigation"
     n = -1
     nav_index = 0
+    share = navigator.may_share(j.get("task", ""), j.get("plan", {}))
+    contiguous = 0
+    control_index = 0
     aligned = True
     prompt = kind = None
     has_attachment = pending_attachment = False
     for step in steps:
         op = step[0]
+        if op != "seek":
+            contiguous = nav_index
         if op == "attach":
             pending_attachment = True
         elif op == "type":
             prompt = step[1]
+        elif op == "choose":
+            source = control.Evidence.latest(observed[: n + 1], checks)
+            selected = control.choose(step, source)
+            expected = dict(source=n + 1, alternative=selected + 1) if selected is not None else None
+            row = observed[n + 1] if n + 1 < len(observed) else None
+            if (
+                selected is None
+                or not isinstance(row, dict)
+                or row.get("choice") != expected
+                or row.get("prompt") != step[2 + 2 * selected]
+                or row.get("observed") is not True
+                or row.get("submission") != "observed"
+                or "wait" not in row
+            ):
+                checks.append({**unsure("未能由上一轮完整回复重建本轮追问。"), "mode": "choose"})
+                break
+            prompt = step[2 + 2 * selected]
         elif op == "submit":
             # A send can have zero, one or several assertions. Index the
             # original observation here, never by the count of assertions.
@@ -157,18 +192,37 @@ def evaluate(folder, *, semantic=False, planner=None, vision=None, shared_model=
                 aligned = False
         elif op in navigator.OPS:
             journeys = j.get("navigation")
-            record = (
-                journeys[nav_index] if isinstance(journeys, list) and nav_index < len(journeys) else None
+            row = journeys[nav_index] if isinstance(journeys, list) and nav_index < len(journeys) else None
+            source = row.get("shared_from") if isinstance(row, dict) else None
+            result = navigator.check_record(
+                journeys,
+                nav_index,
+                step,
+                screen=screen == "navigation",
+                shared=share and type(source) is int and source > contiguous,
             )
             nav_index += 1
-            result = navigator.evaluate(record, step, screen=screen == "navigation")
+            if op != "seek":
+                contiguous = nav_index
             checks.append({**result, "mode": op, "criterion": " · ".join(step[1:])})
             if result["status"] != "pass":
                 break
         elif op in ("visible", "absent"):
-            checks.append(
-                {**unsure("没有独立界面快照，无法重新验证控件。"), "mode": op, "criterion": step[1]}
+            records = j.get("control_evidence") or []
+            record = (
+                records[control_index]
+                if isinstance(records, list) and control_index < len(records)
+                else None
             )
+            control_index += 1
+            v = (
+                checkpoints.evaluate(record, step)
+                if record
+                else unsure("没有独立界面快照，无法重新验证控件。")
+            )
+            checks.append({**v, "mode": op, "criterion": step[1]})
+            if v["status"] == "fail":
+                break
         elif op == "verify":
             mode, criterion = step[1:]
             row = observed[n] if 0 <= n < len(observed) else {}
@@ -300,7 +354,7 @@ def evaluate(folder, *, semantic=False, planner=None, vision=None, shared_model=
     status = max((x["status"] for x in checks), key={"pass": 0, "review": 1, "fail": 2}.get)
     evidence.update(
         status=status,
-        reason=" ".join(x["reason"] for x in checks if x["status"] == status),
+        reason=" ".join(dict.fromkeys(x["reason"] for x in checks if x["status"] == status)),
         seconds=round(time.monotonic() - start, 4),
     )
     return evidence

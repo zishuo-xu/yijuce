@@ -107,6 +107,9 @@ def compare(before, after):
             "model_usage": source.get("model_usage"),
             "decision": source.get("decision"),
             "seconds": _duration(source.get("seconds")),
+            "wall_seconds": _duration(source.get("wall_seconds")),
+            "clock_gap": source.get("clock_gap"),
+            "released": source.get("released"),
             "original_pass": source.get("_root_pass", sum(r[side]["status"] == "pass" for r in rows)),
             "continuations": source.get("_continuations", []),
             "pass": sum(r[side]["status"] == "pass" for r in rows),
@@ -196,6 +199,10 @@ def _joined(queue, record, index):
         )
         a, b = _duration(merged.get("seconds")), _duration(child.get("seconds"))
         merged["seconds"] = round(a + b, 3) if a is not None and b is not None else None
+        wa, wb = _duration(merged.get("wall_seconds")), _duration(child.get("wall_seconds"))
+        merged["wall_seconds"] = round(wa + wb, 3) if wa is not None and wb is not None else None
+        if child.get("clock_gap") is not None:
+            merged["clock_gap"] = child["clock_gap"]
         merged["model_usage"] = (
             modelmeter.combine(merged["model_usage"], child["model_usage"])
             if merged.get("model_usage") and child.get("model_usage")
@@ -273,6 +280,8 @@ def render(result):
         ("单条总计 P95", before_after(lambda x: sec(x["total_time"].get("p95")))),
         ("整批执行", before_after(lambda x: sec(x["seconds"]))),
     ]
+    if any(x.get("wall_seconds") is not None for x in (left, right)):
+        metrics.append(("系统时钟经过", before_after(lambda x: sec(x["wall_seconds"]))))
     for name, side in (("基线", left), ("本次", right)):
         if side.get("model_usage", {}) and side["model_usage"].get("calls"):
             metrics.append((name + "模型用量", modelmeter.describe(side["model_usage"])))
@@ -288,6 +297,12 @@ def render(result):
         )
     notices = []
     for label, g in (("基线", left), ("本次", right)):
+        if g.get("clock_gap"):
+            notices.append(
+                f"<p>{label}存在系统时钟和程序计时不一致的区间，请核对原批次，谨慎比较耗时。</p>"
+            )
+        if g.get("released") is False:
+            notices.append(f"<p>{label}批次结束时未确认 USB 已释放。</p>")
         counts = g.get("counts", {})
         items = [f"{e(LABELS[status])} {e(counts[status])}" for status in LABELS if counts.get(status)]
         if items:

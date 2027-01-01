@@ -37,7 +37,38 @@ def dollars(value):
     return value if type(value) in (int, float) and 0 <= value < 1e6 else None
 
 
-def summarize(events):
+# Only elapsed durations and counts leave memory. Per-request intervals use
+# one local monotonic clock and must not be joined across process lifetimes.
+PHASES = {
+    "plan": "单项规划",
+    "plan_group": "合并规划",
+    "route": "选路",
+    "judge": "文字验收",
+    "vision": "图片验收",
+    "probe": "连接测试",
+    "other": "其他",
+}
+
+
+def overlap_stats(intervals):
+    changes = {}
+    for start, end in intervals:
+        if end <= start:
+            continue
+        changes[start] = changes.get(start, 0) + 1
+        changes[end] = changes.get(end, 0) - 1
+    active = 0.0
+    previous = peak = current = 0
+    for when in sorted(changes):
+        if current:
+            active += when - previous
+        current += changes[when]
+        peak = max(peak, current)
+        previous = when
+    return dict(active_seconds=round(active, 4), peak_parallel=peak)
+
+
+def summarize(events, intervals=None):
     providers = {}
     for row in events:
         provider = row["provider"]
@@ -69,16 +100,36 @@ def summarize(events):
                 current[field] = None
             elif current[field] is not None:
                 current[field] = round(current[field] + row[field], 12)
-    return dict(calls=len(events), providers=providers, events=events)
+    result = dict(calls=len(events), providers=providers, events=events)
+    if events:
+        phases = {}
+        for row in events:
+            name = row.get("phase")
+            key = name if name in PHASES else "other"
+            phases[key] = phases.get(key, 0) + 1
+        result["by_phase"] = phases
+        if intervals is not None and len(intervals) == len(events):
+            result.update(overlap_stats(intervals))
+    return result
 
 
 def combine(*summaries):
-    return summarize([row for s in summaries if s for row in s.get("events", [])])
+    events = []
+    intervals = []
+    for source in summaries:
+        if isinstance(source, Meter):
+            rows, windows = source.snapshot()
+            events.extend(rows)
+            intervals.extend(windows)
+        elif source:
+            events.extend(source.get("events", []))
+    return summarize(events, intervals)
 
 
 class Meter:
     def __init__(self):
         self._rows = []
+        self._intervals = []
         self._lock = threading.Lock()
 
     def call(self, phase, fn, *args, **kwargs):
@@ -88,13 +139,18 @@ class Meter:
         finally:
             _CURRENT.reset(token)
 
-    def add(self, row):
+    def add(self, row, interval=None):
         with self._lock:
             self._rows.append(row.copy())
+            if interval is not None:
+                self._intervals.append(interval)
+
+    def snapshot(self):
+        with self._lock:
+            return deepcopy(self._rows), self._intervals.copy()
 
     def summary(self):
-        with self._lock:
-            return summarize(deepcopy(self._rows))
+        return summarize(*self.snapshot())
 
 
 class Observation:
@@ -151,8 +207,9 @@ def request(provider, model):
         obs.event["ok"] = True
     finally:
         if meter:
-            obs.event["seconds"] = round(time.monotonic() - started, 4)
-            meter.add(obs.event)
+            finished = time.monotonic()
+            obs.event["seconds"] = round(finished - started, 4)
+            meter.add(obs.event, (started, finished))
 
 
 def describe(s):
@@ -160,6 +217,12 @@ def describe(s):
     if not s or not s.get("calls"):
         return ""
     words = []
+    phases = s.get("by_phase", {})
+    parts = [f"{label} {phases[k]} 次" for k, label in PHASES.items() if phases.get(k)]
+    if "active_seconds" in s:
+        parts.append(f"请求用时 {s['active_seconds']:.2f} 秒（并发去重）")
+    if parts:
+        words.append("，".join(parts))
     for provider, d in s["providers"].items():
         label = {"typesafe": "Jev", "opencode-go": "OpenCode Go", "custom": "自定义", "local": "本机"}.get(
             provider, "模型"

@@ -39,9 +39,53 @@ def combine(payload):
     return decide(payload["checks"])
 
 
+_REASONING = re.compile(
+    r"推理|推断|推出|断言|断定|必要条件|充分条件|充要|当且仅当|能否确定|结论和依据|逻辑|因果|说明理由"
+)
+_IMPLICATION = re.compile(
+    r"(?:所有|凡是|每一?(?:个|位|名|条|件|只|项|座|种))(?P<a>[^，,。！？!?；;\n]{1,56}?)"
+    r"(?:都|均)(?P<b>[^，,。！？!?；;\n]{1,56})"
+)
+_INFERENCE = re.compile(r"说明|证明|可知|得出|表明|推断|推出|意味着|由此|就一定|断定|可见|因此|所以|故而")
+
+
+def reasoning(task):
+    return bool(_REASONING.search(task))
+
+
+def _directions(prompt):
+    """Show a one-way rule's countermodel, never decide the whole problem.
+
+    Other premises can separately establish the converse. Fragments supplied
+    here are literal spans from the question, never the expected answer.
+    """
+    rows = []
+    for part in re.split(r"[，,。！？!?；;\n]", prompt[:1600]):
+        m = _IMPLICATION.fullmatch(part.strip())
+        if not m or re.search(r"或|也许|可能|不一定|每当|未必|当且仅当|[“”‘’「」]", part):
+            continue
+        rows.append(
+            dict(
+                premise=m[0],
+                antecedent=m["a"],
+                consequent=m["b"],
+                possible_under_this_premise_only={"antecedent": False, "consequent": True},
+            )
+        )
+        if len(rows) == 4:
+            break
+    return rows
+
+
 def facts(task, prompt, answer):
     """Present observable counts and exact source positions, without guessing the user's rule."""
     result = {}
+    if reasoning(task) and (rules := _directions(prompt)):
+        result["one_way_rules"] = rules
+        parts = re.split(r"[，,。！？!?；;\n]", answer[:2000])
+        claims = [s for s in parts if 1 <= len(s) <= 120 and _INFERENCE.search(s)]
+        if claims:
+            result["claims_to_check"] = claims[:5]
     if _COUNT.search(task):
         count = structure.sentence_count(answer)
         if count is not None:

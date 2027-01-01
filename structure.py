@@ -22,6 +22,19 @@ _COUNT = re.compile(
     r"(?:只|仅)?(?:用|以))\s*(?P<n>[1-9一二两三四五六七八九十])\s*(?P<unit>行|句话|句)"
     r"(?=\s*(?:$|概括|总结|复述|回复|说明|回答|作答|介绍|解释|描述|归纳|写出|给出|表达|呈现|概述|展示|转述|讲清|阐述|文字$))"
 )
+# A directive may scope the whole output through a quoted transformation.
+# Only a single source followed by an explicit count qualifies. Treat the
+# quoted payload as data, even when it contains competing instructions.
+_TRANSFORM = re.compile(
+    r"^\s*(?:(?:请|帮我|麻烦|小艺|让小艺|要求小艺|请你|为我)\s*){0,4}"
+    r"(?:把|将)\s*□{3,1202}\s*(?P<rule>(?:改写|重写|缩写|精简|概括|压缩|改|写|整理|翻译|译|润色)"
+    r"(?:为|成)\s*(?P<n>[1-9一二两三四五六七八九十])\s*(?P<unit>句话|句|行))"
+    r"(?:[\u3400-\u9fff]{0,24}(?:请求|提醒|问候|问候语|通知|邀请|文案|话|答复|回复|表达|句子|短句|句|口号|说明|文字|标题|译文|祝福|祝福语|留言|评论|简介|建议|介绍|摘要|总结))?\s*$"
+)
+_EXTRA = re.compile(
+    r"还[需应要得]|另[加写有给附]|并(?:附|加|给|答|写|列|补|作|出|说明|解释)|除此|以及|再(?:请|用|加|写|给|提|说|向|列|解释|说明|输出|补充|回答|问|附)|"
+    r"然后|接着|分别|多[种个条版]|每[句行条]|各[写自给]|附[上带加]|允许|不限|任选|至少|至多|[两二三四五六七八九十\d]+(?:份|个版本|种|版)|或|例[子如]"
+)
 _KEY = re.compile(
     r"(?:唯一(?:的)?(?:字段|属性|键名|键)(?:为|是)?\s*|"
     r"(?:对象|回复|结果)(?:必须|中|里)?(?:只能有|只有|仅有|只允许有|仅允许有|仅包含|只能包含|只包含)\s*)"
@@ -74,6 +87,20 @@ def _failure(kind, source, detail):
 
 def _count_rule(goal):
     restrictions = []
+    first = _SPLIT.match(goal)
+    if first and (change := _TRANSFORM.fullmatch(first[0])):
+        tail = goal[first.end() :]
+        if not (
+            _OPT.search(first[0])
+            or _EXTRA.search(goal)
+            or re.search(
+                r"另|同时|先|各|还可|接下|额外|补充|附言|再加|还需|两版|(?:多|几)条|写出|写下|给出|列出|添加|解释原因|阐述|提供|多写|自由发挥",
+                tail,
+            )
+        ):
+            value = change["n"]
+            n = int(value) if value.isdigit() else _NUM[value]
+            restrictions.append((change["rule"], n, change["unit"] == "行"))
     for part in _SPLIT.finditer(goal):
         clause = part[0]
         m = _COUNT.match(clause)

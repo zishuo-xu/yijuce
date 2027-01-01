@@ -11,11 +11,14 @@ import urllib.parse
 import urllib.request
 import uuid
 
+import branches
 import foreground
 import judgment
 import modelmeter
 import navigator
 import output_rules
+import proofs
+import relations
 import screenreader
 import structure
 from quality import IMAGE_MODES, edit_regions, image_mode
@@ -160,6 +163,7 @@ def ask(system, obj, api=None, images=()):
                 except (ValueError, KeyError, IndexError, TypeError, AttributeError):
                     raise ModelResponseError(name + " 已响应，但未返回有效的 JSON 对象。") from None
     except urllib.error.HTTPError as e:
+        e.close()
         raise RuntimeError(f"{name} 返回 HTTP {e.code}，未切换渠道。") from None
     except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError):
         raise RuntimeError(name + " 无法连接或响应格式错误。") from None
@@ -288,6 +292,7 @@ def planning_format():
         step("open", {"const": "小艺"}),
         step("agent", {"const": "小艺修图"}),
         step("attach"),
+        step("choose"),
         step("type", text),
         step("type", text, text),
         step("submit", {"enum": ["text", "image", "state"]}),
@@ -345,6 +350,16 @@ def requires_image_pair(task):
 
 
 def validate(raw, task, app_name="小艺"):
+    if isinstance(raw, dict) and "error" not in raw:
+        options = branches.parse(task)
+        if options:
+            if app_name != "小艺":
+                raise ValueError(branches.INVALID)
+            return branches.bind(raw, task, options, _validate)
+    return _validate(raw, task, app_name)
+
+
+def _validate(raw, task, app_name="小艺", *, message_scope=None):
     """Check the full program before starting any action. Never evaluate model code."""
     if not isinstance(raw, dict):
         raise ValueError("计划须为 JSON 对象。")
@@ -365,7 +380,7 @@ def validate(raw, task, app_name="小艺"):
         raise ValueError("打开应用须核验实际前台状态，不能用文字或界面声明替代。")
     if not isinstance(steps, list) or not 2 <= len(steps) <= 24 or steps[0] != ["open", app_name]:
         raise ValueError("无效计划，须从打开" + app_name + "开始。")
-    navigator.validate_goals(steps, task, app_name)
+    navigator.validate_goals(steps, task, app_name, message_scope=message_scope)
     dynamic = any(s[0] in navigator.OPS for s in steps)
     if dynamic and state:
         raise ValueError("跨应用前台任务不能夹带页面探索。")
@@ -603,10 +618,44 @@ def validate(raw, task, app_name="小艺"):
     return result
 
 
+_CHECK_ALL = "独立求解当轮问题，对照原始任务逐项核查结果及限制。"
+
+
+def _compact_assessment(plan, task):
+    """Coalesce redundant, adjacent generic checks on ONE immutable reply.
+
+    The first validation has already checked the entire plan. Never merge two
+    independent specialist criteria or move a check across an action boundary.
+    Revalidate before exposing anything to preview or execution.
+    """
+    if any(plan.get(k) for k in ("scope", "uses_image", "images", "agent", "conditional")):
+        return plan
+    steps = []
+    for step in plan["steps"]:
+        if steps and step[:2] == steps[-1][:2] == ["verify", "semantic"]:
+            left, right = steps[-1][2], step[2]
+            if left == right:
+                continue
+            if _CHECK_ALL in (left, right):
+                merged = _CHECK_ALL + " " + (right if left == _CHECK_ALL else left)
+                if len(merged) <= 1000:
+                    steps[-1] = ["verify", "semantic", merged]
+                    continue
+        steps.append(step)
+    if len(steps) == len(plan["steps"]):
+        return plan
+    return validate({"steps": steps}, task)
+
+
 def plan(task, api=None, *, inputs=None):
     if not isinstance(task, str) or not 1 <= len(task.strip()) <= 1200:
         raise ValueError("请填写 1 至 1200 字的测试目标。")
     system, payload = PLAN, task
+    options = branches.parse(task)
+    if options:
+        if inputs:
+            raise ValueError("条件追问必须根据新回复决定，请解除固定输入。")
+        system += branches.HINT
     output = output_rules.format_rule(task)
     if output_rules.literal(task):
         system += (
@@ -692,7 +741,7 @@ def plan(task, api=None, *, inputs=None):
             raw = {
                 **raw,
                 "steps": [
-                    ["verify", "semantic", "独立求解当轮问题，对照原始任务逐项核查结果及限制。"]
+                    ["verify", "semantic", _CHECK_ALL]
                     if isinstance(step, list)
                     and len(step) == 3
                     and step[0] == "verify"
@@ -704,7 +753,7 @@ def plan(task, api=None, *, inputs=None):
                 ],
             }
         try:
-            return validate(raw, task)
+            return _compact_assessment(validate(raw, task), task)
         except ValueError as error:
             if (
                 attempt
@@ -722,6 +771,7 @@ def plan(task, api=None, *, inputs=None):
                     "查找计划遗漏了用户点名的控件。",
                     "同屏核对的目标必须使用同一份页面证据。",
                     "本机识屏要求不得作为文字发送。",
+                    branches.MISSING,
                     output_rules.MISSING,
                     output_rules.LITERAL,
                     navigator.SHOULD_SEARCH,
@@ -732,6 +782,9 @@ def plan(task, api=None, *, inputs=None):
                 )
             ):
                 raise
+            if options:
+                system += "\n上次计划不合规。" + str(error) + branches.HINT
+                continue
             system += (
                 "\n上次生成的计划未通过检查，原因是"
                 + str(error)
@@ -797,6 +850,19 @@ def judge(task, history, turn, mode, criterion, api=None, *, arbiter=None, image
     answer = turn["answer"]
     if not isinstance(answer, str) or not answer.strip():
         return dict(status="review", reason="没有取得本轮完整回答。")
+    if (
+        mode == "semantic"
+        and not history
+        and image is None
+        and turn.get("has_image") is False
+        and turn.get("observed") is True
+        and turn.get("submission") == "observed"
+        and "wait" in turn
+        and task == turn.get("prompt")
+        and task != turn.get("_format_origin")
+        and (closed := proofs.intermediate(turn.get("_format_origin"), task, answer))
+    ):
+        return closed
     shape = None
     if (
         not history
@@ -809,6 +875,12 @@ def judge(task, history, turn, mode, criterion, api=None, *, arbiter=None, image
             return output_rules.rejection(shape, answer)
         if mode == "semantic" and (invalid := structure.violation(task, answer)):
             return output_rules.rejection(invalid, answer)
+        if (
+            mode == "semantic"
+            and image is None
+            and (verified := proofs.verify(task, turn.get("prompt"), answer))
+        ):
+            return verified
     if mode in ("exact", "contains"):
         ok = (criterion == answer.strip()) if mode == "exact" else criterion in answer
         if mode == "exact":
@@ -868,7 +940,35 @@ def judge(task, history, turn, mode, criterion, api=None, *, arbiter=None, image
             "assessment_only": {k: data[k] for k in ("task", "criterion")},
             **({"verified_ui": data["verified_ui"]} if "verified_ui" in data else {}),
         }
+        if history:
+            guide += (
+                "\n用户给出多个条件时，只验收由上一轮实际回复触发的要求，不把未触发的备选问题当作遗漏。"
+            )
+        guide += (
+            "\n先辨明测试者要验证的命题及方向，再判断实际回答能否使每个命题成立。"
+            "如果测试者检查回复是否表达或证实某事，只有实际回复确实表达或证实了才算满足，"
+            "即便助手听从了原样复述的指令，也不能用遵从提问替代该断言。"
+            "如果检查的是判断正误、分类或否定表达，按测试者要求的实际含义核对，不预设肯定答案。"
+            "注意主语、否定范围、尚未发生和已发生的区别。按原始资料辨认每一项的属性，不能自行改变参照。"
+        )
+        if judgment.reasoning(task):
+            guide += (
+                "\n先按题中前提寻找反例，再检查结论和答复自行断言的每一步依据，分别填 checks。"
+                "即使最终结论恰好正确，若回答还断言了不成立的中间事实，也应判失败。"
+                "A 推出 B 并不允许由 B 断言 A。允许等价的逆否、明确给出的逆向条件和双向定义。"
+                "区分转述、假设、否定和实际断言。未要求解释时不必展示推导。"
+            )
         facts = judgment.facts(task, turn["prompt"], answer)
+        if facts.get("one_way_rules"):
+            guide += (
+                "\none_way_rules 是原问题中的单向规则。每条规则单独看，都允许前件假、后件真。"
+                "若有 claims_to_check，先逐一检查这些原文片段，再验收答案结论。"
+                "把后件解释为能证明前件时，你要在其他前提中找到独立支持，否则该片段必须检查为 false。"
+                "只有在本轮确实要求逻辑推理时才使用这些辅助信息。"
+            )
+        if history and (pair := relations.measure(history[-1].get("answer"), answer)):
+            facts["vs_previous_reply"] = pair
+            guide += "\nvs_previous_reply 是与紧邻上一轮完整回答的实测关系。delta 是本轮减上轮，ratio 是本轮除以上轮，分数为精确值。仅在任务要求对应关系时才核对。不满足时不可通过，关系正确仍须检查本轮内容。"
         if facts:
             data["measured"] = facts
         guide += (
@@ -905,6 +1005,8 @@ def judge(task, history, turn, mode, criterion, api=None, *, arbiter=None, image
         record["format_check"] = shape
     if image is not None:
         record["evidence_source"] = "input_image"
+    if decision is None and not blind_image and facts.get("vs_previous_reply"):
+        record["relation"] = facts["vs_previous_reply"]
     if blind_image and status != "review":
         ref, match = v.get("reference_quote"), v.get("reference_match")
         valid_ref = (

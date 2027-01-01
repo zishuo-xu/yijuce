@@ -1104,3 +1104,24 @@ kbd {
     display: block;
   }
 }
+
+.loopNotes {
+  margin: 12px 0 18px;
+  color: #24433f;
+  font-size: 13px;
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+}
+.loopNotes:has(b) {
+  padding: 12px 15px;
+  background: #f1f7f5;
+  border-radius: 10px;
+}
+.loopNotes small {
+  display: block;
+  color: #516b67;
+  font-size: 12px;
+}
+.loopNotes div + small {
+  margin-top: 6px;
+}

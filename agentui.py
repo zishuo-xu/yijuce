@@ -123,24 +123,46 @@ def primary_entry(page):
     bar = one([n for n in app if n.get("id") == "SideBarView"])
     if not bar:
         return None
+    import surface
+
+    # Hidden background rows can overlap the sidebar during animation.
+    # Use ancestry whenever available. Never choose embedded message content.
+    tree = any("_ancestors" in n for n in app)
+    scoped = [
+        n
+        for n in surface.owned(app)
+        if (not tree or any(k == "SideBarView" for _, k in n.get("_ancestors", ())))
+        and inside(n["b"], bar["b"])
+        and not surface.content(n)
+    ]
     rows = [
         n
-        for n in app
-        if n.get("type") == "ListItem"
+        for n in scoped
+        if n.get("type") in ("ListItem", "Row")
         and n.get("clickable") == "true"
-        and n.get("enabled") != "false"
-        and inside(n["b"], bar["b"])
+        and n.get("enabled") not in ("false", False)
     ]
-    icons = [n for n in app if n.get("id") == "agentIcon"]
-    labels = [n for n in app if n.get("type") == "Text" and n.get("text") == "小艺"]
-    return one(
-        [
-            row
-            for row in rows
-            if any(inside(n["b"], row["b"]) for n in labels)
-            and any(inside(n["b"], row["b"]) for n in icons)
-        ]
-    )
+    icons = [n for n in scoped if n.get("id") == "agentIcon"]
+    labels = [n for n in scoped if n.get("type") == "Text" and n.get("text") == "小艺"]
+    candidates = []
+    for row in rows:
+
+        def within(n):
+            return inside(n["b"], row["b"])
+
+        if sum(map(within, labels)) != 1 or sum(map(within, icons)) != 1:
+            continue
+        if any(
+            within(n)
+            and (
+                n.get("type") in surface.MUTATING
+                or (n.get("type") == "Text" and n.get("text") not in ("", "小艺"))
+            )
+            for n in scoped
+        ):
+            continue
+        candidates.append(row)
+    return one(candidates)
 
 
 def to_primary(d, page):

@@ -34,20 +34,84 @@ class SessionSafety(unittest.TestCase):
         self.assertTrue(transport.close())
         self.assertEqual(client.shell.call_count, 4)
 
-    def test_unreleased_resources_remain_visible(self):
+    @patch("link.time.sleep")
+    def test_unreleased_resources_remain_visible(self, pause):
         phone = Mock()
         transport = link.Link(phone)
         transport.pushed = True
         phone.shell.side_effect = RuntimeError("offline")
         self.assertFalse(transport.close())
         self.assertTrue(transport.pushed)
-        self.assertEqual(phone.shell.call_count, 2)
+        self.assertEqual(phone.shell.call_count, 4)
+        self.assertEqual(pause.call_count, 3)
         phone.shell.side_effect = None
         phone.shell.return_value = ""
         phone.call.side_effect = RuntimeError("forwarding removal could not be verified")
         transport.port = "tcp:1234"
         self.assertFalse(transport.close())
         self.assertFalse(transport.pushed)
+
+        self.assertEqual(transport.port, "tcp:1234")
+
+    @patch("link.time.sleep")
+    def test_missing_cleanup_ack_checks_the_exact_mapping_and_retries_only_teardown(self, pause):
+        phone = Mock()
+        transport = link.Link(phone)
+        transport.port = "tcp:321"
+        transport.pushed = True
+        # Lost reply but still present, then already gone. Unrelated mappings remain.
+        other = "another tcp:3210 " + link.UISOCK + " [Forward]"
+        phone.call.side_effect = [
+            RuntimeError("offline"),
+            "ours tcp:321 " + link.UISOCK + " [Forward]",
+            RuntimeError("missing ack"),
+            other,
+        ]
+        phone.shell.side_effect = [RuntimeError("offline"), "", ""]
+        self.assertTrue(transport.close())
+        self.assertIsNone(transport.port)
+        self.assertFalse(transport.pushed)
+        self.assertTrue(transport.close())
+        self.assertEqual(
+            [c.args for c in phone.call.call_args_list],
+            [("fport", "rm", "tcp:321", link.UISOCK), ("fport", "ls")] * 2,
+        )
+        self.assertEqual(pause.call_count, 1)
+
+    @patch("link.time.sleep")
+    def test_absence_must_be_observed_and_deadline_is_bounded(self, _):
+        transport = link.Link(Mock())
+        transport.port = "tcp:164"
+        transport.phone.call.side_effect = ["OK", "unknown response"]
+        with patch("link.time.monotonic", side_effect=[1.0, 7.0]):
+            self.assertFalse(transport.close())
+        self.assertEqual(transport.port, "tcp:164")
+        transport.phone.call.side_effect = ["OK", "[Empty]"]
+        self.assertTrue(transport.close())
+
+    def test_clock_jump_invalidates_an_open_transport(self):
+        transport = link.Link(Mock())
+        transport.sock = Mock()
+        transport.ref = "Driver#fixture"
+        transport.clock_offset -= 5
+        with self.assertRaisesRegex(RuntimeError, "时钟"):
+            transport.request("Gestures", dict(api="touchDown"))
+        transport.clock_offset = time.time() - time.monotonic()
+        with self.assertRaises(RuntimeError):
+            transport.act("inputText", "nothing")
+        transport.sock.sendall.assert_not_called()
+
+    def test_cleanup_failed_at_open_cannot_silently_fall_back_to_shell(self):
+        d = live_driver()
+        d.id = "fixture"
+        with patch("device.Link") as constructor:
+            conn = constructor.return_value
+            conn.open.side_effect = OSError("socket broken")
+            conn.close.side_effect = [False, True]
+            with self.assertRaisesRegex(RuntimeError, "释放未确认"):
+                d.connect()
+            self.assertIs(d.link, conn)
+            self.assertTrue(d.close())
 
     def test_post_capture_refresh_requires_bound_one_use_foreground_receipt(self):
         for fault in ("ok", "expired", "different_frame", "other_observation", "ordinary", "draft"):
@@ -102,6 +166,24 @@ class ToolbarSafety(unittest.TestCase):
 class TimingBoundaries(unittest.TestCase):
     setUp = test_batch_connection.Reuse.setUp
     batch = test_batch_connection.Reuse.batch
+
+    def test_process_and_host_clocks_remain_distinct(self):
+        import sensing
+
+        x = {"seconds": 8.4}
+        sensing.record_elapsed(x, 8.4, 61.2)
+        self.assertEqual(x, dict(seconds=8.4, wall_seconds=61.2, clock_gap=52.8))
+        sensing.record_elapsed(x, 8.4, 8.401)
+        self.assertEqual(x, dict(seconds=8.4, wall_seconds=8.401))
+        sensing.record_elapsed(x, 8.4, -3.2)
+        self.assertEqual(x, dict(seconds=8.4, clock_gap=-11.6))
+        b = self.batch()
+        self.assertLess(abs(b["wall_seconds"] - b["seconds"]), 1)
+        self.assertNotIn("clock_gap", b)
+        for item in b["items"]:
+            j = json.loads((engine.REPORTS / item["id"] / "run.json").read_text())
+            self.assertLess(abs(j["wall_seconds"] - j["timing"]["总计"]), 1)
+            self.assertNotIn("clock_gap", j)
 
     def test_failed_input_still_charges_the_time_spent(self):
         def stop(*args):

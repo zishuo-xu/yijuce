@@ -15,6 +15,8 @@ class Providers(unittest.TestCase):
     def test_select_go_models_without_inheriting_another_url_or_secret(self):
         r = engine.Runner()
         with (
+            # Exercise the provider even if a registered command can now bind locally.
+            patch.dict("os.environ", XY_DISABLE_COMPACT_PLANNING="1"),
             patch("cloud.credential", return_value="only-go"),
             patch("urllib.request.build_opener") as client,
         ):

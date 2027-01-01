@@ -42,3 +42,38 @@ class CheckPlanning(unittest.TestCase):
                 self.assertRaises(ValueError),
             ):
                 cloud.plan("被拒绝的输入")
+
+
+class ScopedGrading(unittest.TestCase):
+    def test_redundant_generic_judge_is_combined_not_repeated(self):
+        task = "让小艺计算 17 加 41，只写数字，检查格式和结果。"
+        raw = text_plan("计算 17 加 41，只写数字。", "exact", "58")
+        raw["steps"].append(["verify", "semantic", "验收加法和输出格式"])
+        with patch("cloud.ask", return_value=raw) as ask:
+            plan = cloud.plan(task)
+        self.assertEqual(ask.call_count, 1)
+        self.assertEqual(len(plan["steps"]), 4)
+        self.assertEqual(plan["mode"], "semantic")
+        self.assertIn("验收加法和输出格式", plan["expect"])
+        self.assertNotIn("58", plan["expect"])
+        self.assertEqual(plan, cloud.validate(plan, task))
+
+    def test_never_lose_specialist_checks_or_cross_turn_boundaries(self):
+        q = "先问小艺“海水为什么是咸的？”再问“淡水呢？”分别检查回答。"
+        text = [["open", "小艺"], ["type", "海水为什么是咸的？"], ["submit", "text"]]
+        check = ["verify", "semantic", "解释原理"]
+        next_step = [["type", "淡水呢？", "再问“淡水呢？”"], ["submit", "text"]]
+        after = ["verify", "semantic", "核对和上一轮的关联"]
+        raw = dict(steps=text + [check, check] + next_step + [check, after])
+        with patch("cloud.ask", return_value=raw):
+            plan = cloud.plan(q)
+        self.assertEqual(plan["steps"], text + [check] + next_step + [check, after])
+        self.assertEqual(plan["turns"], 2)
+        self.assertEqual(len(raw["steps"]), 9)
+
+    def test_untrusted_program_is_validated_before_compacting(self):
+        task = "用小艺写一段歌词赏析并验收。"
+        raw = text_plan("写一段歌词赏析。", "semantic", "核查")
+        raw["steps"] += [raw["steps"][-1]] * 22
+        with patch("cloud.ask", return_value=raw), self.assertRaises(ValueError):
+            cloud.plan(task)

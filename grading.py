@@ -65,7 +65,7 @@ def _evaluate(fn, context):
         v = dict(status="review", reason=str(exc)[:320])
     except Exception:
         v = dict(status="review", reason="验收服务未能提供完整证据，未自动重试。")
-    return v, started, time.monotonic()
+    return v, started, time.monotonic(), time.time()
 
 
 class Pending:
@@ -88,10 +88,11 @@ class Pending:
             runner.planner,
         )
         queued = time.monotonic()
+        wall_start = time.time()
         usage = meter or modelmeter.Meter()
         initial = None if meter else job.get("model_usage")
         future = self.pool.submit(usage.call, "judge", _evaluate, runner.judge_fn, args)
-        self.pending = (job, row, queued, usage, initial, future)
+        self.pending = (job, row, queued, wall_start, usage, initial, future)
         row["grading"] = True
 
     def ready(self):
@@ -103,22 +104,26 @@ class Pending:
 
         if self.pending is None:
             return
-        j, row, queued, usage, initial, future = self.pending
+        j, row, queued, wall_start, usage, initial, future = self.pending
         self.pending = None
-        value, started, finished = future.result()
-        j["model_usage"] = modelmeter.combine(initial, usage.summary())
+        value, started, finished, wall_end = future.result()
+        j["model_usage"] = modelmeter.combine(initial, usage)
         step = j["plan"]["steps"][-1]
         extra = max(0, finished - queued)
         t = j["timing"]
         t["验收"] = round(t.get("验收", 0) + finished - started, 2)
         t["总计"] = round(t.get("总计", 0) + extra, 2)
+        if "wall_seconds" in j:
+            from sensing import record_elapsed
+
+            record_elapsed(j, t["总计"], j["wall_seconds"] + wall_end - wall_start)
         overlap = max(0, finished - max(started, following)) if following is not None else 0
         j["parallel_grade"] = dict(
             finished=True, overlap=round(overlap, 3), elapsed=round(finished - started, 3)
         )
         j["trace"][-1]["seconds"] = round(extra, 3)
         j["checks"].append({**value, "criterion": step[2], "mode": step[1], "turn": len(j["turns"])})
-        reason = " ".join(c["reason"] for c in j["checks"] if c["status"] == value["status"])
+        reason = " ".join(dict.fromkeys(c["reason"] for c in j["checks"] if c["status"] == value["status"]))
         j.update(status=value["status"], reason=reason)
         j["events"].append(f"+{t['总计']:.2f}s　末轮验收完成 · " + value["reason"])
         report(j)

@@ -13,7 +13,10 @@ from collections import OrderedDict
 from itertools import combinations
 
 import agentui
+import control
 import foreground
+import observations
+import routegraph
 import screenreader
 import sensing
 import singleframe
@@ -29,7 +32,7 @@ BUDGET = 24.0
 KEY = re.compile(r"^[0-9a-f]{16}$")
 ROUTE_OPS = frozenset(("enter", "back", "restore", "unchanged", "recover"))
 METHODS = frozenset(
-    ("模型", "唯一入口", "指定入口", "记忆", "关联记忆", "同页排序", "回退", "恢复", "起点恢复")
+    ("模型", "唯一入口", "指定入口", "记忆", "关联记忆", "页面关系", "同页排序", "回退", "恢复", "起点恢复")
 )
 PROHIBIT_SEND = re.compile(
     r"(?:不|别|无需|禁止|请勿|不得|不要|不许)(?:再|向小艺|给小艺|主动|实际|真的|去|用|需要|要|进行|任何|操作|给它){0,3}(?:发(?:送)?(?:任何|一条|新|测试|聊天)?(?:消息|内容|文字|对话)|发送|提问|输入)|零发送|只(?:做|进行)?(?:界面|控件|入口|可见性|只读)检查"
@@ -126,6 +129,17 @@ def grouping(task):
     return "separate" if FLEXIBLE.search(intent) or SEPARATE.search(intent) else None
 
 
+def may_share(task, plan):
+    """Only independent positive goals. Ordered checks and OCR need their own observations."""
+    if not plan.get("navigation") or plan.get("screen") or grouping(task) != "separate":
+        return False
+    clause = ASK_AFTER.split(QUOTED.sub("", task), maxsplit=1)[0]
+    return not re.search(
+        r"依次|按顺序|先后|逐个|先.{0,80}(?:再|后|然后|接着)|每次|分别返回|各自返回|分开|各查一次|两次|重新|再次|不同.{0,4}(?:页面|位置|界面)",
+        clause,
+    )
+
+
 def separate_checks(raw, task):
     """Normalize evidence grouping only. Never add a label, button, message or application."""
     steps = raw.get("steps")
@@ -144,12 +158,13 @@ def separate_checks(raw, task):
     return {**raw, "steps": steps[:n] + [["seek", x] for x in goal[1:]] + steps[n + 1 :]}
 
 
-def validate_goals(steps, task, app_name):
+def validate_goals(steps, task, app_name, *, message_scope=None):
     """Guard an observation, never infer a new message or action from page content."""
     if not all(isinstance(s, list) and s and all(isinstance(x, str) for x in s) for s in steps):
         raise ValueError("模型步骤必须是有效的字符串数组。")
     actions = [s[0] for s in steps]
-    if "type" in actions and PROHIBIT_SEND.search(foreground.message_scope(task, steps)):
+    scope = foreground.message_scope(task, steps) if message_scope is None else message_scope
+    if "type" in actions and PROHIBIT_SEND.search(scope):
         raise ValueError("目标要求不发消息，禁止输入或发送。")
     goals = [s for s in steps if s[0] in OPS]
     intent = QUOTED.sub("", task)
@@ -235,6 +250,8 @@ class Memory:
 
     def __init__(self):
         self.entries = OrderedDict()
+        self.graph = routegraph.Graph()
+        self.device = None
         self.epoch = 0
         self.lock = threading.Lock()
 
@@ -242,19 +259,74 @@ class Memory:
         with self.lock:
             if epoch is not None and self.epoch != epoch:
                 return
-            self.entries[(page, goal)] = action
+            self.entries[(page, goal)] = (action, time.monotonic())
             self.entries.move_to_end((page, goal))
             while len(self.entries) > 96:
                 self.entries.popitem(last=False)
 
     def get(self, page, goal):
         with self.lock:
-            return self.entries.get((page, goal))
+            item = self.entries.get((page, goal))
+            if item and 0 <= time.monotonic() - item[1] < self.graph.ttl:
+                return item[0]
+            self.entries.pop((page, goal), None)
+            return None
+
+    def _reset(self):
+        self.entries.clear()
+        self.graph.clear()
+        self.epoch += 1
 
     def clear(self):
         with self.lock:
-            self.entries.clear()
-            self.epoch += 1
+            self._reset()
+
+    def scope(self, device):
+        """Even short-lived advice cannot cross a device boundary."""
+        if isinstance(device, str) and device:
+            digest = surface.key_for(["device", device])
+            with self.lock:
+                if self.device and self.device != digest:
+                    self._reset()
+                self.device = digest
+
+    @staticmethod
+    def features(names):
+        return {surface.key_for(["candidate", surface.norm(name)]) for name in names}
+
+    def observe(self, state, action, target, epoch):
+        with self.lock:
+            if self.epoch == epoch:
+                self.graph.record(state.key, action.identity, target.key, self.features(target.hits))
+
+    def withdraw(self, state, action, target, probed, epoch):
+        with self.lock:
+            if self.epoch != epoch or not self.graph.contradicts(
+                state.key, action.identity, target.key, self.features(target.hits), self.features(probed)
+            ):
+                return False
+            # Withdraw only derivations of the contradicted edge. Historical
+            # hints cannot terminate exploration or stand in for observations.
+            stale = {
+                goal
+                for (page, goal), (act, _) in self.entries.items()
+                if page == state.key and act == action.identity
+            }
+            for key in list(self.entries):
+                if key[1] in stale:
+                    del self.entries[key]
+            return True
+
+    def predict(self, page, labels, available):
+        with self.lock:
+            return self.graph.first(
+                page, {c.identity for c in available}, self.features(labels), depth=MAX_DEPTH
+            )
+
+
+def interest(plans):
+    """Only already approved observation names may benefit from a prior visit."""
+    return tuple(dict.fromkeys(t for p in plans for s in p["steps"] if s[0] in OPS for t in s[1:]))[:32]
 
 
 class Halt(RuntimeError):
@@ -405,6 +477,54 @@ def evaluate(record, step, *, screen=False):
     )
 
 
+def additional_proof(record, labels):
+    """Project a second claim from the *same two captures*, never a union of partial hits."""
+    step = ["seek", *labels]
+    if (
+        not isinstance(record, dict)
+        or not isinstance(record.get("aim"), list)
+        or not record["aim"]
+        or record.get("inside")
+        or record.get("screen_required")
+        or record.get("shared_from") is not None
+        or evaluate(record, ["seek", *record["aim"]])["status"] != "pass"
+    ):
+        return None
+    samples = []
+    for sample in record["samples"]:
+        additional = sample.get("additional", [])
+        if not isinstance(additional, list) or any(not isinstance(h, dict) for h in additional):
+            return None
+        observations = sample["hits"] + additional
+        hits = []
+        for label in labels:
+            found = [h for h in observations if h.get("label") == label]
+            if len(found) != 1 or found[0].get("screen") or found[0].get("source") == "本机视觉":
+                return None
+            hits.append(found[0])
+        samples.append(dict(ms=sample["ms"], surface=sample["surface"], owner=sample["owner"], hits=hits))
+    proof = {k: record[k] for k in ("version", "origin", "trace", "at", "restored", "end", "base")}
+    proof.update(
+        aim=list(labels), inside=None, samples=samples, decisions=0, decision_ms=0, elapsed_ms=0, reads=0
+    )
+    return proof if evaluate(proof, step)["status"] == "pass" else None
+
+
+def check_record(journeys, index, step, *, screen=False, shared=True):
+    if not isinstance(journeys, list) or not 0 <= index < len(journeys):
+        return evaluate(None, step)
+    record = journeys[index]
+    if isinstance(record, dict) and record.get("reads") == 0 and "shared_from" not in record:
+        return dict(status="review", reason="这项检查没有独立读取记录，也没有可追溯的来源。")
+    if isinstance(record, dict) and "shared_from" in record:
+        source = record["shared_from"]
+        valid = shared and type(source) is int and 1 <= source <= index and step[0] == "seek" and not screen
+        proof = additional_proof(journeys[source - 1], step[1:]) if valid else None
+        if not proof or record != {**proof, "shared_from": source}:
+            return dict(status="review", reason="不能从原始两次观测独立重建这项检查。")
+    return evaluate(record, step, screen=screen)
+
+
 def remembered(book, page, goal, labels, available):
     if book is None:
         return None
@@ -427,6 +547,10 @@ def remembered(book, page, goal, labels, available):
             for group in combinations(sorted(labels), n):
                 if book.get(page, surface.key_for([None, list(group)])) == known:
                     return one(known, "关联记忆")
+    if len(hints - {None}) <= 1:
+        predicted = book.predict(page, labels, available)
+        if predicted and (not hints - {None} or predicted in hints):
+            return one(predicted, "页面关系")
     return None
 
 
@@ -501,8 +625,10 @@ class Ranking:
 
 
 class Navigator:
-    def __init__(self, d, *, choose, book=None, screen=False, ranking=None):
+    def __init__(self, d, *, choose, book=None, screen=False, ranking=None, interest=()):
         self.ranking = ranking
+        self.also = ()
+        self.interest = interest if book is not None and not screen else ()
         self.d = d
         self.screen = screen
         self.reader = getattr(d, "screen_reader", None)
@@ -532,7 +658,9 @@ class Navigator:
         if captured:
             page = self.d.page()
         self.guard(page)
-        view = surface.project(page, self.targets, self.inside)
+        # The adapter filters other tasks' public target names locally. They
+        # never enter this task's prompt, proof, or the list of actions.
+        view = surface.project(page, [*self.interest, *self.also, *self.targets], self.inside)
         self.r["reads"] = self.r.get("reads", 0) + 1
         fresh = getattr(self.d, "fresh_page", None)
         timely = fresh(page) if fresh else captured
@@ -597,7 +725,7 @@ class Navigator:
         return current, projected
 
     def observe(self, page, view):
-        if isinstance(page, toolbar.Opening):
+        if isinstance(page, toolbar.Opening) or view.kind == "内嵌问答":
             return page, view
         if self.entered() and view.matches(self.targets):
             return self.fuse(page, view, confirm=True) if self.screen else (page, view)
@@ -793,7 +921,7 @@ class Navigator:
             if not view.backable:
                 raise Unsafe("陌生页面缺少可靠返回控件或上层标识。")
             fresh, now = self.read()
-            if now.key != view.key:
+            if now.key != view.key or now.overlapping or not now.backable:
                 raise Unsafe("页面在恢复前发生变化，未继续操作。")
             self.d.check()
             control = self.leave(fresh, now, recovery=True)
@@ -886,6 +1014,7 @@ class Navigator:
             surface=view.key,
             owner="小艺",
             hits=view.evidence(self.targets),
+            **({"additional": view.evidence(self.also)} if self.also else {}),
         )
 
     def settle_start(self, page, view):
@@ -894,22 +1023,25 @@ class Navigator:
             return page, view
         self.ranking = self.witness = None
         self.d.log("起始页面仍在切换，等待两次一致观测。")
-        previous = None
-        stop = time.monotonic() + 1.4
-        for _ in range(4):
-            self.d.check()
-            if time.monotonic() >= stop:
-                break
-            time.sleep(0.055)
-            page, view = self.read()
+
+        def read():
+            pair = self.read()
             self.r["settle_reads"] = self.r.get("settle_reads", 0) + 1
-            if view.overlapping:
-                previous = None
-                continue
-            if time.monotonic() <= stop and previous == view.key:
-                return page, view
-            previous = view.key
-        raise Unsafe("起始页面持续变化，未进行操作。")
+            return pair
+
+        try:
+            frames = observations.collect(
+                read,
+                lambda pair: None if pair[1].overlapping else pair[1].key,
+                self.d.check,
+                within=1.4,
+                attempts=4,
+                first_delay=0.055,
+                gap=0.055,
+            )
+        except observations.Unstable as e:
+            raise Unsafe("起始页面持续变化，未进行操作。") from e
+        return frames[-1].value
 
     def live_matches(self, old, current):
         # If content finished loading during a model call, a stale choice can
@@ -926,11 +1058,70 @@ class Navigator:
             and current.matches(self.targets)
         )
 
-    def seek(self, page, step):
+    def replan(self, previous, old, fresh, current):
+        """Discard a stale proposal, never a gesture. No coordinates survive."""
+
+        def host(page):
+            if isinstance(page, toolbar.Opening):
+                return None
+            fields = [n for n in surface.owned(page) if n.get("id") == "id_text_input"]
+            return fields[0].get("hostWindowId") if len(fields) == 1 else None
+
+        same_host = host(previous)
+        # A persistent safe anchor is required if the new observation could
+        # authorize a gesture. The target-only path above cannot authorize one.
+        common = {c.identity for c in old.choices} & {c.identity for c in current.choices}
+        safe = (
+            old.base
+            and current.base
+            and not current.overlapping
+            and not self.stack
+            and not self.screen
+            and same_host not in ("", None)
+            and host(fresh) == same_host
+            and common
+            and not self.r.get("screens")
+            and not self.r.get("resampled_before_action")
+        )
+        if not self.retries.allow(old.key, current.key, safe=safe, issued=bool(self.r["trace"])):
+            raise Unsafe("候选按钮已变或不唯一，未执行过期动作。")
+        self.d.check()
+        time.sleep(0.045)
+        page, confirmed = self.read()
+        if (
+            confirmed.key != current.key
+            or not confirmed.base
+            or confirmed.overlapping
+            or host(page) != same_host
+            or time.monotonic() - self.t0 > BUDGET
+        ):
+            raise Unsafe("起点重新取证时仍在变化，未继续。")
+        self.r.setdefault("replans", []).append(
+            dict(before=old.key, after=confirmed.key, reason="surface_changed")
+        )
+        self.r["origin"] = confirmed.key
+        self.ranks.clear()
+        self.paired = self.ranking = self.witness = self.screen_after = None
+        self.d.log("页面变化，已丢弃旧操作。两次核对新页面后重新选路。")
+        return page, confirmed
+
+    def seek(self, page, step, *, also=()):
         self.screen_after = None
         self.t0 = time.monotonic()
         self.inside = step[1] if step[0] == "inspect" else None
         self.targets = step[2:] if self.inside else step[1:]
+        self.retries = control.Reconsider()
+        self.also = (
+            ()
+            if self.screen or self.inside
+            else tuple(
+                dict.fromkeys(
+                    label
+                    for label in also
+                    if surface.norm(label) not in {surface.norm(t) for t in self.targets}
+                )
+            )
+        )
         self.goal = surface.key_for([self.inside, sorted(self.targets)])
         self.stack = []
         self.ranks = {}
@@ -969,6 +1160,7 @@ class Navigator:
                             r.update(at=len(r["trace"]), samples=list(self.paired[1:]))
                             path = list(self.stack)
                             break
+                        original = page
                         first = self.sample(view)
                         # Actual captures are normally longer than the minimum
                         # between independent samples. Never relax the verifier's 40 ms check.
@@ -994,7 +1186,8 @@ class Navigator:
                         else:
                             page, new = self.read()
                         if view.key != new.key:
-                            raise Unsafe("取证时页面已变化，停止操作。")
+                            page, view = self.replan(original, view, page, new)
+                            continue
                         if any(hit.get("screen") for hit in first["hits"]):
                             page, new = self.observe(page, new)
                         if new.matches(self.targets):
@@ -1010,7 +1203,9 @@ class Navigator:
                     available = [
                         c
                         for c in view.choices
-                        if (view.key, c.identity) not in attempted and c.name not in self.targets
+                        if (view.key, c.identity) not in attempted
+                        and c.name not in self.targets
+                        and c.name not in self.also
                     ]
                     if len(self.stack) >= MAX_DEPTH:
                         available = []
@@ -1046,6 +1241,9 @@ class Navigator:
                         or not isinstance(candidates[0].node.get("_pixels"), surface.PixelLabel)
                     ):
                         raise Halt("入口的两次本机识别结果不一致，未点击。")
+                    if current.key != view.key and not visual_choice:
+                        page, view = self.replan(page, view, fresh, current)
+                        continue
                     if current.key != view.key or len(candidates) != 1:
                         raise Unsafe("候选按钮已变或不唯一，未执行过期动作。")
                     self.d.check()
@@ -1071,6 +1269,17 @@ class Navigator:
                         **({"label_source": "本机视觉"} if visual_choice else {}),
                         present=[x for x in self.targets if x in nxt.hits],
                     )
+                    if (
+                        changed
+                        and self.book is not None
+                        and not self.screen
+                        and not visual_choice
+                        and self.book.withdraw(
+                            view, choice, nxt, [*self.targets, *self.also, *self.interest], self.epoch
+                        )
+                    ):
+                        r["withdrawals"] = r.get("withdrawals", 0) + 1
+                        self.d.log("实测结果与旧路线冲突，已撤销关联提示，以当前页面重新选择。")
                     if not changed:
                         raise Halt("点击后未确认换页，未重复点击。")
                     self.stack.append((view, choice, nxt))
@@ -1100,7 +1309,9 @@ class Navigator:
         r["elapsed_ms"] = round((time.monotonic() - self.t0) * 1000)
         verdict = evaluate(r, step, screen=self.screen)
         if verdict["status"] == "pass" and self.book is not None:
-            for state, choice, _ in path:
+            for state, choice, target in path:
+                if not self.screen and not r.get("screens") and not choice.node.get("_pixels"):
+                    self.book.observe(state, choice, target, self.epoch)
                 self.book.remember(state.key, self.goal, choice.identity, epoch=self.epoch)
                 for label in self.targets:
                     self.book.remember(

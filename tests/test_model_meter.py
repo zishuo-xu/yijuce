@@ -45,6 +45,32 @@ class MeterTest(unittest.TestCase):
         ask(70)
         self.assertEqual(first, left.summary())
 
+    def test_overlap_counts_each_in_flight_interval_once_and_does_not_persist_clock(self):
+        a, b = mm.Meter(), mm.Meter()
+        origin = 87654321.25
+        for m, phase, left, right in (
+            (a, "plan_group", 1, 4),
+            (a, "plan", 2, 3),
+            (b, "route", 3, 5),
+            (b, "judge", 8, 9),
+            (b, "judge", 8, 10),
+        ):
+            m.add(
+                dict(phase=phase, provider="custom", ok=True, seconds=right - left),
+                (origin + left, origin + right),
+            )
+        total = mm.combine(a, b)
+        self.assertEqual(total["calls"], 5)
+        self.assertEqual(total["by_phase"], dict(plan_group=1, plan=1, route=1, judge=2))
+        self.assertEqual(total["active_seconds"], 6.0)
+        self.assertEqual(total["peak_parallel"], 2)
+        self.assertEqual(total["providers"]["custom"]["seconds"], 9)
+        self.assertNotIn("87654", json.dumps(total))
+        self.assertIn("合并规划 1 次", mm.describe(total))
+        self.assertIn("并发去重", mm.describe(total))
+        self.assertNotIn("active_seconds", mm.combine(a.summary(), b))
+        self.assertEqual(mm.combine(a.summary(), b)["by_phase"], total["by_phase"])
+
     def test_unknown_usage_and_failures_never_become_free_requests(self):
         def failure():
             with mm.request("typesafe", "jev-1.16.0"):

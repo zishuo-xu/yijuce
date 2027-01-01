@@ -104,11 +104,13 @@ function renderPreview(description) {
   if (!plan_id || !effects || !checks || !messages) throw Error("预览缺少计划编号，请更新本地工作台。");
   const box = $("plan");
   const title = el("div", "row planHead");
-  const costs = [effects.sends + " 次发送", effects.images + " 次出图"];
+  const costs = [(plan.conditional ? "最多 " : "") + effects.sends + " 次发送", effects.images + " 次出图"];
   if (effects.attachment) costs.push("需要样图");
   if (effects.app_switch) costs.push("切换应用");
   if (effects.screen_read) costs.push("本机识屏");
   if (effects.navigation) costs.push("动态查找");
+  if (Number.isInteger(model_usage?.calls))
+    costs.push(model_usage.calls ? "规划请求 " + model_usage.calls + " 次" : "规划未新增模型请求");
   title.append(
     el("b", "", "执行预览"),
     el("span", effects.images ? "creditNote" : "meta", costs.join(" · ")),
@@ -126,8 +128,11 @@ function renderPreview(description) {
   for (const [op, ...args] of plan.steps) {
     let label, details;
     if (op === "type") {
-      label = messages.length > 1 ? "第 " + ++turn + " 轮" : "发送";
+      label = plan.turns > 1 ? "第 " + ++turn + " 轮" : "发送";
       details = args[0];
+    } else if (op === "choose") {
+      label = "条件追问";
+      details = conditionText(args);
     } else if (op === "verify") {
       label = "验收";
       details = [modes[args[0]] || args[0], args[1]].filter(Boolean).join(" · ");
@@ -147,7 +152,7 @@ function renderPreview(description) {
   full.append(
     el("summary", "", "查看 " + plan.steps.length + " 个步骤和模型用量"),
     actions,
-    el("small", "studioNote", usageLine(model_usage) || "复用了有效计划，没有新增模型请求。"),
+    el("small", "studioNote", usageLine(model_usage) || "已在本机完成规划，本次没有新增模型请求。"),
   );
   box.append(full);
   previewTicket = plan_id;
@@ -200,7 +205,7 @@ function setupView() {
     else if (needsModel) hint = "配置模型后，即可预览或运行。";
     else if (!connected) hint = "可以先预览计划。运行测试需要连接一台手机。";
     else if (empty) hint = "写下要小艺做什么，以及怎样算通过。";
-    else hint = "预览只调用模型。运行会操作手机，出图可能扣积分。";
+    else hint = "预览不会操作手机。运行可能改写剪贴板，出图可能扣积分。";
   }
   if ($("actionHint").textContent !== hint) txt("actionHint", hint);
   $("actionHint").classList.toggle("warning", warning || block);
