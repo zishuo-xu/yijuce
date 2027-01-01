@@ -7,7 +7,9 @@ contents, message history, editor or feature buttons is permitted here.
 
 from __future__ import annotations
 
+import os
 import re
+import statistics
 import time
 from dataclasses import dataclass
 
@@ -479,6 +481,79 @@ def evaluate(record, step):
     )
 
 
+@dataclass(frozen=True)
+class Opening:
+    """Only the public, empty home menu survives an immediate batch boundary."""
+
+    state: Screen
+    button: dict
+    serial: object
+    captured: float
+
+
+def _eligible(driver):
+    book = getattr(driver, "experience", None)
+    return (
+        getattr(driver, "fast_observe", False) is True
+        and driver.link
+        and not getattr(driver.link, "suspended", False)
+        and os.getenv("XY_DISABLE_TOOLBAR") != "1"
+        and (not book or book.snapshot()["enabled"])
+    )
+
+
+def _remember(driver, page, view, controls):
+    if (
+        not _eligible(driver)
+        or view.kind != "main"
+        or not callable(getattr(driver, "fresh_page", None))
+        or not driver.fresh_page(page)
+        or not getattr(driver, "_frame", None)
+    ):
+        return
+    button = controls.get("menu")
+    serial = getattr(driver.link, "observation", None)
+    if not button or button.get("text") or serial is None or _host(button) != view.host:
+        return
+    # Avoid retaining the hierarchy, account labels, history or target text.
+    public = {
+        k: button.get(k) for k in ("type", "clickable", "visible", "enabled", "owner", "hostWindowId")
+    }
+    public["b"] = list(button["b"])
+    driver.link.home_menu = Opening(view, public, serial, driver._frame[1])
+
+
+def take_home(driver):
+    if not _eligible(driver):
+        return None
+    opening = getattr(driver.link, "home_menu", None)
+    driver.link.home_menu = None
+    if (
+        isinstance(opening, Opening)
+        and opening.serial is getattr(driver.link, "observation", None)
+        and 0 <= time.monotonic() - opening.captured < 0.090
+    ):
+        return opening
+    return None
+
+
+def _settle(driver, action):
+    """Only schedule a first observation. An elapsed timer never authorizes a tap."""
+    if action not in ("target", "primary") or not _eligible(driver):
+        return 0
+    stats = getattr(driver.link, "stats", None)
+    series = stats.get("captureLayout") if isinstance(stats, dict) else None
+    if not isinstance(series, list):
+        return 0
+    recent = [x for x in series[-6:] if type(x) in (float, int) and 0 < x < 5]
+    if not recent or statistics.median(recent) < 0.16:
+        return 0
+    typical = statistics.median(recent)
+    # Both selections dismiss a drawer. A premature full observation may
+    # spend its entire budget waiting for the departing view to be released.
+    return min(0.45, typical * 1.7)
+
+
 def inspect(driver, step, initial=None):
     """Observe, select one safe navigation action, then re-observe. Never type."""
     name = step[1]
@@ -513,9 +588,21 @@ def inspect(driver, step, initial=None):
         )
         if reusable:
             report["shared_reads"] = 1
-        last_page = initial if reusable else driver.page()
+        if (
+            not report["reads"]
+            and isinstance(initial, Opening)
+            and (
+                _eligible(driver)
+                and getattr(driver.link, "observation", None) is initial.serial
+                and 0 <= time.monotonic() - initial.captured < 0.090
+            )
+        ):
+            report["shared_reads"] = report["home_transfer"] = 1
+            view, controls = initial.state, {"menu": initial.button}
+        else:
+            last_page = initial if reusable else driver.page()
+            view, controls = observe(last_page, name, labels)
         report["reads"] += 1
-        view, controls = observe(last_page, name, labels)
         if not driver.navigation_window():
             raise RuntimeError("小艺不再是活动窗口，已停止。")
         if not view:
@@ -543,9 +630,12 @@ def inspect(driver, step, initial=None):
             raise RuntimeError("未定位到唯一可用的导航控件，未点击。")
         driver.check()
         driver.tap(btn)
+        if delay := _settle(driver, action):
+            time.sleep(delay)
+            report["settle_ms"] = report.get("settle_ms", 0) + round(delay * 1000)
         candidate = None
         for _ in range(5):
-            if candidate and candidate[1] is not None:
+            if candidate and candidate[1] is not None and not delay:
                 remaining = 0.045 - (time.monotonic() - start - candidate[1]["ms"] / 1000)
                 if remaining > 0:
                     time.sleep(min(remaining, 0.045))
@@ -553,6 +643,11 @@ def inspect(driver, step, initial=None):
             if view and view.kind in targets:
                 if view.kind == "target":
                     now = sample(view)
+                    if candidate and candidate[0] == view and now["ms"] - candidate[1]["ms"] < 40:
+                        candidate = (view, now)
+                        delay = 0
+                        report["resampled"] += 1
+                        continue
                     if not candidate or candidate[0] != view:
                         if candidate:
                             report["resampled"] += 1
@@ -591,6 +686,11 @@ def inspect(driver, step, initial=None):
             candidate = None
             report["resampled"] += 1
             if view and view.kind != before.kind:
+                # An overlay can close a frame before the destination mounts.
+                # Await the outstanding effect without acting on the exposed base.
+                if before.kind == "sidebar" and view.kind in ("main", "target"):
+                    report["base_frames"] = report.get("base_frames", 0) + 1
+                    continue
                 raise RuntimeError("出现意料之外的页面，未继续操作。")
         raise RuntimeError("未确认页面跳转，未重复点击。")
 
@@ -616,4 +716,6 @@ def inspect(driver, step, initial=None):
     verdict = evaluate(report, step)
     if report.get("note"):
         verdict = dict(status="review", reason=report["note"])
+    if verdict["status"] == "pass":
+        _remember(driver, last_page, view, controls)
     return last_page, verdict, report

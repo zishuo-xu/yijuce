@@ -911,6 +911,10 @@ class Runner:
                         if (token and reused and explorer and not j.get("conversation"))
                         else None
                     )
+                    if p.get("destination"):
+                        opening = (
+                            destinations.take_home(d) if reused and not j.get("conversation") else None
+                        )
                     focus = d.focused_app() if explorer and not opening else None
                     if explorer and not opening and focus not in ("小艺", "桌面"):
                         raise RuntimeError("动态查找开始时未确认前台为小艺或桌面，已保留当前应用。")

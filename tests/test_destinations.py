@@ -397,3 +397,103 @@ class ScopeAndEvidence(unittest.TestCase):
             if mutate == "header":
                 r["samples"][0]["header"] = "page"
             self.assertEqual(dest.evaluate(r, STEP)["status"], "review", mutate)
+
+
+class OverlayTransitions(unittest.TestCase):
+    def test_overlay_exposes_underlying_page_before_new_screen_arrives(self):
+        main = screen("小艺")
+        child = screen(NAME, CHILDREN, header="tools_page_title")
+        exposed = copy.deepcopy(main)
+        exposed[2]["b"][0] -= 12  # Drawer still moving when the underlying title appears.
+        phone = Phone([main, drawer(), exposed, screen(NAME), child, child, drawer(), main])
+        _, verdict, row = dest.inspect(phone, STEP)
+        self.assertEqual(verdict["status"], "pass")
+        self.assertEqual(row["base_frames"], 1)
+        self.assertEqual(phone.clicks, ["Button", NAME, "Button", "ListItem"])
+
+    def test_temporary_home_cannot_trigger_a_tap_or_be_taken_as_success(self):
+        main = screen("小艺")
+        phone = Phone([main, drawer()] + [main] * 5)
+        _, verdict, row = dest.inspect(phone, STEP)
+        self.assertEqual(verdict["status"], "review")
+        self.assertFalse(row["restored"])
+        self.assertEqual(phone.clicks, ["Button", NAME])
+
+    def test_return_can_show_the_previous_target_while_the_drawer_is_leaving(self):
+        main = screen("小艺")
+        child = screen(NAME, CHILDREN)
+        phone = Phone([main, drawer(), child, child, drawer(), copy.deepcopy(child), main])
+        _, verdict, row = dest.inspect(phone, STEP)
+        self.assertEqual(verdict["status"], "pass")
+        self.assertEqual(row["base_frames"], 1)
+        self.assertEqual(phone.clicks, ["Button", NAME, "Button", "ListItem"])
+
+
+class HomeMenuReuse(unittest.TestCase):
+    def setup_driver(self):
+        import time
+        from types import SimpleNamespace
+
+        phone = Phone([screen("小艺")])
+        phone.fast_observe = True
+        phone.link = SimpleNamespace(observation=object(), stats={"captureLayout": [0.52, 0.415]})
+        page = phone.page()
+        phone._frame = (page, time.monotonic())
+        phone.fresh_page = lambda nodes: phone._frame[0] is nodes
+        state, controls = dest.observe(page, NAME, CHILDREN)
+        controls["menu"]["description"] = "never retain this"
+        controls["menu"]["accessibilityText"] = "editor text is private"
+        dest._remember(phone, page, state, controls)
+        return phone
+
+    def test_one_use_home_rechecks_the_current_window_and_retains_only_public_fields(self):
+        phone = self.setup_driver()
+        opening = dest.take_home(phone)
+        self.assertIsInstance(opening, dest.Opening)
+        self.assertIsNone(dest.take_home(phone))
+        self.assertNotIn("never retain", str(opening))
+        self.assertNotIn("private", str(opening))
+        self.assertNotIn("id_text_input", str(opening))
+        phone.live = False
+        _, outcome, record = dest.inspect(phone, STEP, opening)
+        self.assertEqual(record["home_transfer"], 1)
+        self.assertEqual(outcome["status"], "review")
+        self.assertEqual(phone.clicks, [])
+
+    def test_invalidation_on_request_clock_change_suspension_or_opt_out(self):
+        for mode in ("different", "sleep", "old", "negative", "off", "fast"):
+            phone = self.setup_driver()
+            if mode == "different":
+                phone.link.observation = object()
+            if mode == "sleep":
+                phone.link.suspended = True
+            if mode == "fast":
+                phone.fast_observe = False
+            elapsed = {"old": 0.091, "negative": -0.01}.get(mode, 0.01)
+            with (
+                patch("destinations.time.monotonic", return_value=phone._frame[1] + elapsed),
+                patch.dict("os.environ", {"XY_DISABLE_TOOLBAR": "1" if mode == "off" else "0"}),
+            ):
+                self.assertIsNone(dest.take_home(phone), mode)
+
+    def test_no_draft_or_snapshot_reuse_after_intervening_request(self):
+        phone = self.setup_driver()
+        seed = dest.take_home(phone)
+        phone.link.observation = object()
+        pending = screen("小艺")
+        pending[-1]["text"] = "a user draft"
+        phone.frames = [pending]
+        _, outcome, row = dest.inspect(phone, STEP, seed)
+        self.assertEqual(outcome["status"], "review")
+        self.assertFalse(row.get("home_transfer"))
+        self.assertEqual(phone.clicks, [])
+
+    def test_bounded_cadence_on_slow_observations_only(self):
+        phone = self.setup_driver()
+        self.assertEqual(dest._settle(phone, "menu"), 0)
+        self.assertEqual(dest._settle(phone, "exit"), 0)
+        self.assertGreater(dest._settle(phone, "target"), 0)
+        self.assertLessEqual(dest._settle(phone, "primary"), 0.45)
+        for samples in ([0.005, 0.01], [], [True, -1, float("nan"), None]):
+            phone.link.stats["captureLayout"] = samples
+            self.assertEqual(dest._settle(phone, "primary"), 0)
